@@ -94,9 +94,10 @@ def reformatToProkkaGFF():
 			for rec in SeqIO.parse(oigf, 'genbank'):
 				for feature in rec.features:
 					if not feature.type == 'CDS': continue
-					start_coord = min([int(x) for x in str(feature.location)[1:].split(']')[0].split(':')]) + 1
-					end_coord = max([int(x) for x in str(feature.location)[1:].split(']')[0].split(':')])
-					direction = str(feature.location).split('(')[1].split(')')[0]
+					# use location attributes directly, which also handles fuzzy (e.g. <1 or >500) and multi-part coordinates
+					start_coord = int(feature.location.start) + 1
+					end_coord = int(feature.location.end)
+					direction = '+' if feature.location.strand == 1 else '-'
 					locus_tag = feature.qualifiers.get('locus_tag')[0]
 					
 					# Create gene feature first

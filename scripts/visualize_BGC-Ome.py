@@ -70,7 +70,7 @@ def create_parser():
 
 	parser.add_argument('-b', '--bgc_results_dir', help='Sample-specific results directory from antiSMASH, DeepBGC, or GECCO.', required=True)
 	parser.add_argument('-p', '--bgc_prediction_software', help='Software used to predict BGCs (Options: antiSMASH, DeepBGC, GECCO) [Default is antiSMASH].', default='antismash', required=False)
-	parser.add_argument('-o', '--output_pdf', help='Path to output PDF file [Default is ./Sample_BGC-ome.pdf].')
+	parser.add_argument('-o', '--output_pdf', help='Path to output PDF file [Default is ./Sample_BGC-ome.pdf].', default='Sample_BGC-ome.pdf')
 	parser.add_argument('-t', '--tmp_dir', help='Path to temporary dir. [Default is ./tmp_dir_$INDIR_BASE_NAME].', required=False, default=None)
 	parser.add_argument('-l', '--length', type=int, help='Specify the height/length of the heatmap plot. [Default is 7].', required=False, default=7)
 	parser.add_argument('-w', '--width', type=int, help='Specify the width of the heatmap plot. [Default is 10].', required=False, default=14)
@@ -83,8 +83,10 @@ def BGCome():
 
 	bgc_results_dir = os.path.abspath(myargs.bgc_results_dir) + '/'
 	bgc_prediction_software = myargs.bgc_prediction_software.upper()
-	output_pdf = myargs.output_pdf
+	output_pdf = os.path.abspath(myargs.output_pdf)
 	tmp_dir = myargs.tmp_dir
+	if tmp_dir != None:
+		tmp_dir = os.path.abspath(tmp_dir) + '/'
 	length = myargs.length
 	width = myargs.width
 	curr_dir = os.path.abspath(os.getcwd()) + '/'

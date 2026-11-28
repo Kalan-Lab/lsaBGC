@@ -98,7 +98,6 @@ class Pan:
 						self.logObject.error(traceback.format_exc())
 					raise RuntimeError("More than two columns exist at line %d in BGC specification/listing file. Exiting now ..." % (i + 1))
 				sample, gbk = line.split('\t')
-				if prune_set != None and not sample in prune_set: continue
 				sample = util.cleanUpSampleName(sample)
 				try:
 					if prune_set != None and not sample in prune_set: continue
@@ -182,8 +181,8 @@ class Pan:
 					['MCL inflation parameter', 'Jaccard similarity cutoff', 'GCF id', 'number of BGCs',
 					 'number of samples',
 					 'samples with multiple BGCs in GCF', 'number of core OGs', 'mean number of OGs',
-					 'stdev for number of OGs', 'number of core gene aggregates',
-					 'min pairwise Jaccard similarity', 'max pairwise Jaccard similarity', 'annotations']) + '\n')
+					 'stdev for number of OGs', 'min pairwise Jaccard similarity',
+					 'max pairwise Jaccard similarity', 'number of core gene aggregates', 'annotations']) + '\n')
 			else:
 				sfes_handle = open(final_stats_expanded_singletons_file, 'w')
 				sf_handle.write(
@@ -276,6 +275,8 @@ class Pan:
 			self.pairwise_syntenic_relations = pairwise_syntenic_relations
 			self.pair_relations_txt_file = pair_relations_txt_file
 			self.bgc_to_gcf_map_file = outdir + 'BGC_to_GCF_Mapping.txt'
+			# truncate mapping file, results for each clustering parameter combination are appended to it subsequently
+			open(self.bgc_to_gcf_map_file, 'w').close()
 		except Exception as e:
 			if self.logObject:
 				self.logObject.error("Problem with creating relations file between pairs of BGCs.")
@@ -435,7 +436,7 @@ class Pan:
 						sfes_handle.write('\t'.join([str(x) for x in gcf_stats]) + '\n')
 						gcf_identifier += 1
 
-			singleton_stats = ['singletons', len(singleton_bgcs)] + (['NA'] * 7)
+			singleton_stats = ['singletons', len(singleton_bgcs)] + (['NA'] * 9)
 			if run_parameter_tests:
 				singleton_stats = [mip, jcp] + singleton_stats
 			sf_handle.write('\t'.join([str(x) for x in singleton_stats]) + '\n')
@@ -470,6 +471,7 @@ class Pan:
 				for bgc in singleton_bgcs:
 					outf_list = open(gcf_listing_dir + 'GCF_' + str(gcf_identifier) + '.txt', 'w')
 					outf_list.write('%s\t%s\n' % (self.bgc_sample[bgc], self.bgc_gbk[bgc]))
+					outf_list.close()
 					gcf_identifier += 1
 
 				if self.logObject:
@@ -753,7 +755,7 @@ class Pan:
 					if len(line.split('\t')) == 2:
 						sample, gbk = line.split('\t')
 					else:
-						sample, gbk = line.split('\t')[:-1]
+						sample, gbk = line.split('\t')[:2]
 					sample = util.cleanUpSampleName(sample)
 					if sample_retention_set != None and sample not in sample_retention_set: continue
 					try:
@@ -774,9 +776,9 @@ class Pan:
 							self.logObject.info("Added Genbank %s into sample %s's GCF relevant FASTA." % (gbk, sample))
 					except Exception as e:
 						if self.logObject:
-							self.logObject.warning("Unable to validate %s as Genbank. Skipping its incorporation into analysis.")
+							self.logObject.warning("Unable to validate %s as Genbank. Skipping its incorporation into analysis." % gbk)
 							self.logObject.warning(traceback.format_exc())
-						raise RuntimeWarning("Unable to validate %s as Genbank. Skipping ...")
+						raise RuntimeWarning("Unable to validate %s as Genbank. Skipping ..." % gbk)
 
 			outf = open(fasta_listing_file, 'w')
 			for s in all_samples:
@@ -806,7 +808,8 @@ class Pan:
 					self.sample_population[sample] = population
 					for bgc in self.sample_bgcs[sample]:
 						self.bgc_population[bgc] = population
-			self.logObject.info("Successfully parsed population specifications file. There are %d populations." % len(population))
+			if self.logObject:
+				self.logObject.info("Successfully parsed population specifications file. There are %d populations." % len(set(self.sample_population.values())))
 		except Exception as e:
 			if self.logObject:
 				self.logObject.error("Issue in parsing population specifications per sample and associating with each BGC.")
@@ -995,11 +998,11 @@ class Pan:
 					if worst_true_hit == 0.0:
 						worst_true_hit = 1e-300
 						if quick_mode:
-							worst_true_hit = 1e-500
+							worst_true_hit = decimal.Decimal('1e-500')
 					if best_false_hit == 0.0:
 						best_false_hit = 1e-300
 						if quick_mode:
-							best_false_hit = 1e-500
+							best_false_hit = decimal.Decimal('1e-500')
 					wth_log10 = decimal.Decimal(worst_true_hit).log10()
 					bfh_log10 = decimal.Decimal(best_false_hit).log10()
 					eval_threshold = max([(decimal.Decimal(10.0) ** decimal.Decimal((wth_log10 + bfh_log10)/decimal.Decimal(2.0))), (decimal.Decimal(10.0) ** decimal.Decimal(bfh_log10 + decimal.Decimal(-5)))])

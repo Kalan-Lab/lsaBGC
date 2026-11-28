@@ -155,7 +155,7 @@ def GSeeF():
 	parameters_handle.write(' '.join(sys.argv) + '\n')
 	parameters_handle.close()
 	sys.stdout.write("Appending command issued for future records to: %s\n" % parameters_file)
-	sys.stdout.write("Logging more details at: %s\n" % parameters_file)
+	sys.stdout.write("Logging more details at: %s\n" % log_file)
 	parallel_jobs_4cpu = max(math.floor(cpus / 4), 1)
 
 	mode = None
@@ -277,7 +277,11 @@ def GSeeF():
 							bgc_annotation = parseGECCOGBKForFunction(bgc_gbk, logObject)
 						gcf_sample_annotations[gcf_id][sample].add(bgc_annotation)
 			except:
-				logObject.warning('Difficulty reading file %s in GCF Listings directory.' % gcf_tsv_file)
+				# avoid keeping a partially parsed GCF, whose unparsed samples would be shown as lacking the GCF
+				logObject.warning('Difficulty reading file %s in GCF Listings directory, GCF will be skipped.' % gcf_tsv_file)
+				logObject.warning(traceback.format_exc())
+				if gcf_id in gcf_samples: del gcf_samples[gcf_id]
+				if gcf_id in gcf_sample_annotations: del gcf_sample_annotations[gcf_id]
 
 	# Step 3: Run GToTree Phylogeny Construction and Perform Midpoint Rooting
 	logObject.info('\n---------------------\nStep 3\n---------------------\nGenerating species phylogeny using GToTree.')
@@ -367,7 +371,7 @@ def GSeeF():
 	tree_samples = set([])
 	t = Tree(rooted_species_tree_file)
 	for node in t.traverse("postorder"):
-		if node.is_leaf: tree_samples.add(node.name)
+		if node.is_leaf(): tree_samples.add(node.name)
 
 	itol_track_file = final_results_dir + 'GCF_Heatmap.iTol.txt'
 	itol_track_handle = open(itol_track_file, 'w')

@@ -271,10 +271,11 @@ def mapToMIBiG():
 				gcf_samp_shared_prop = (len(sample_hgs[samp].intersection(set(mhg_info.keys())))/float(len(sample_hgs[samp])))*100.0
 				gcf_samp_shared = len(sample_hgs[samp].intersection(set(mhg_info.keys())))
 				if gcf_samp_shared >= shared_cutoff:
-					mibig_prot_hg_tup = tuple([mhg_info[hg][2], hg])
-					if not mibig_prot_hg_tup in accounted_for_tups:
-						rf_handle.write('\t'.join([gcf_id, mb, hg, mhg_info[hg][2]]) + '\n')
-					accounted_for_tups.add(mibig_prot_hg_tup)
+					for hg in mhg_info:
+						mibig_prot_hg_tup = tuple([mhg_info[hg][2], hg])
+						if not mibig_prot_hg_tup in accounted_for_tups:
+							rf_handle.write('\t'.join([gcf_id, mb, hg, mhg_info[hg][2]]) + '\n')
+						accounted_for_tups.add(mibig_prot_hg_tup)
 		else:
 			for bgc in bgc_hgs:
 				sample = GCF_Object.bgc_sample[bgc]
@@ -296,6 +297,7 @@ def mapToMIBiG():
 							if lt in GCF_Object.bgc_genes[bgc]:
 								lt_matching.append(lt)
 						if len(lt_matching) == 1:
+							lt = lt_matching[0]
 							ref_lt_midpoint = (GCF_Object.comp_gene_info[lt]['start'] + GCF_Object.comp_gene_info[lt]['end'])/2.0
 							ref_lt_direction = (GCF_Object.comp_gene_info[lt]['direction'])
 							ref_hg_order.append(ref_lt_midpoint)

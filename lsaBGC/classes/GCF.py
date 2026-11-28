@@ -168,8 +168,7 @@ class GCF(Pan):
 					node.name = node.name + '_INNERNODE'
 					for bgc_id in self.sample_bgcs[og_node_name]:
 						# if bgc_id == node.name: continue
-						node.add_child(name=bgc_id)
-						child_node = t.search_nodes(name=bgc_id)[0]
+						child_node = node.add_child(name=bgc_id)
 						child_node.dist = 0
 						if bgc_id != og_node_name: number_of_added_leaves += 1
 
@@ -232,7 +231,8 @@ class GCF(Pan):
 		random.Random(SEED).shuffle(colors)
 
 		hg_to_color = {}
-		for i, c in enumerate(set(hgs)):
+		# sorted so that color assignment is reproducible across runs (set ordering of strings is not)
+		for i, c in enumerate(sorted(set(hgs))):
 			hg_to_color[c] = colors[i]
 		self.hg_to_color = hg_to_color
 
@@ -312,7 +312,7 @@ class GCF(Pan):
 						flip_printlist = printlist[:2]
 						for gene_string in printlist[2:]:
 							gene_info = gene_string.split('|')
-							new_shape = None
+							new_shape = gene_info[0]
 							if gene_info[0] == 'TR':
 								new_shape = 'TL'
 							elif gene_info[0] == 'TL':
@@ -432,7 +432,7 @@ class GCF(Pan):
 							stderr=subprocess.DEVNULL,
 							executable='/bin/bash')
 			assert(os.path.isfile(result_pdf_file))
-			self.logObject.info('Successfully ran: %s' % ' '.join(rscript_plot_cmd))
+			if self.logObject: self.logObject.info('Successfully ran: %s' % ' '.join(rscript_plot_cmd))
 		except Exception as e:
 			if self.logObject:
 				self.logObject.error('Had an issue running: %s' % ' '.join(rscript_plot_cmd))
@@ -572,7 +572,7 @@ class GCF(Pan):
 							stderr=subprocess.DEVNULL,
 							executable='/bin/bash')
 			assert(os.path.isfile(result_pdf_file))
-			self.logObject.info('Successfully ran: %s' % ' '.join(rscript_plot_cmd))
+			if self.logObject: self.logObject.info('Successfully ran: %s' % ' '.join(rscript_plot_cmd))
 		except Exception as e:
 			if self.logObject:
 				self.logObject.error('Had an issue running: %s' % ' '.join(rscript_plot_cmd))
@@ -650,6 +650,7 @@ class GCF(Pan):
 
 			p = multiprocessing.Pool(pool_size)
 			p.map(create_codon_msas, inputs)
+			p.close()
 
 			if not filter_outliers:
 				self.nucl_seq_dir = nucl_seq_dir
@@ -1071,6 +1072,7 @@ class GCF(Pan):
 					   'population_proportion_of_members_with_hg', 'all_domains']
 
 		final_output_handle.write('\t'.join(header) + '\n')
+		final_output_handle.close()
 
 		inputs = []
 		input_codon_dir = self.codo_alg_dir
@@ -1098,8 +1100,11 @@ class GCF(Pan):
 
 		p = multiprocessing.Pool(cpus)
 		p.map(popgen_analysis_of_hg, inputs)
+		p.close()
 
 		final_output_handle = open(final_output_file, 'a+')
+		# hg_order_index column is shifted by one when rows are prefixed with the population
+		ord_idx = 5 if population else 4
 		data = []
 		data_for_sorting = []
 		pvals = []
@@ -1109,22 +1114,23 @@ class GCF(Pan):
 				for line in opf:
 					line = line.rstrip('\n')
 					ls = line.split('\t')
-					if population_analysis_on:
-						pvals.append(float(ls[-9]))
+					if population_analysis_on and not population:
+						pvals.append(float(ls[-9]) if util.is_numeric(ls[-9]) else float('nan'))
 						data.append(ls)
 					else:
 						con_order = 1E10
-						if util.is_numeric(ls[4]):
-							con_order = int(ls[4])
+						if util.is_numeric(ls[ord_idx]):
+							con_order = int(ls[ord_idx])
 						data_for_sorting.append([con_order, line])
 
 		adj_pvals = util.p_adjust_bh(pvals)
 
 		for i, ls in enumerate(data):
-			newline = '\t'.join(ls[:-9]) + '\t' + str(adj_pvals[i]) + '\t' + '\t'.join(ls[-8:])
+			adj_pval = 'NA' if math.isnan(adj_pvals[i]) else str(adj_pvals[i])
+			newline = '\t'.join(ls[:-9]) + '\t' + adj_pval + '\t' + '\t'.join(ls[-8:])
 			con_order = 1E10
-			if util.is_numeric(ls[4]):
-				con_order = int(ls[4])
+			if util.is_numeric(ls[ord_idx]):
+				con_order = int(ls[ord_idx])
 			data_for_sorting.append([con_order, newline])
 
 		for ls in sorted(data_for_sorting, key=itemgetter(0)):
@@ -1239,7 +1245,7 @@ class GCF(Pan):
 			sample_hgs = defaultdict(set)
 			sample_lt_to_evalue = defaultdict(dict)
 			for lt in self.hmmscan_results:
-				for i, hits in enumerate(sorted(self.hmmscan_results[lt], key=itemgetter(4))):
+				for i, hits in enumerate(sorted(self.hmmscan_results[lt], key=itemgetter(4), reverse=True)):
 					if i == 0 and hits[2] in block_samp_set:
 						sample_lt_to_hg[hits[2]][lt] = hits[0]
 						sample_hgs[hits[2]].add(hits[0])
@@ -1376,7 +1382,7 @@ class GCF(Pan):
 					try:
 						assert(len(self.hg_genes[hg].symmetric_difference(all_genes_in_codon_alignments)) == 0)
 					except:
-						self.logObject.warning("Not all genes featured in codon alignment for homolog group %s, these will be excluded." % hg)
+						if self.logObject: self.logObject.warning("Not all genes featured in codon alignment for homolog group %s, these will be excluded." % hg)
 
 					for allele_cluster in alleles_clustered:
 						best_rep_score = defaultdict(float)
@@ -1630,10 +1636,12 @@ class GCF(Pan):
 					pairwise_distances_storage[s1][s2] = distance_stat
 			sample_information_handle.close()
 
-			pairwise_distance_handle.write('samples\t' + '\t'.join(sorted(sample_profiles)) + '\n')
-			for s1 in sorted(sample_profiles):
+			# only report samples with sufficient depth, which were the only ones for which distances were computed
+			kept_samples = sorted([s for s in sample_profiles if sum(sample_depths[s].values())/float(len(sample_depths[s].keys())) >= 10.0])
+			pairwise_distance_handle.write('samples\t' + '\t'.join(kept_samples) + '\n')
+			for s1 in kept_samples:
 				printlist = [s1]
-				for s2 in sorted(sample_profiles):
+				for s2 in kept_samples:
 					printlist.append(str(pairwise_distances_storage[s1][s2]))
 				pairwise_distance_handle.write('\t'.join(printlist) + '\n')
 			pairwise_distance_handle.close()
@@ -1847,6 +1855,7 @@ class GCF(Pan):
 						if seqs_with_al/float(seq_count) >= 0.9:
 							gene_core_positions[hg].add(pos)
 
+					if len(msa_positions) == 0: continue
 					cod_algn_len = max(msa_positions)
 					for p in (list(range(1, ambiguity_window_length+1)) + list(range(cod_algn_len-ambiguity_window_length, cod_algn_len+1))):
 						gene_ignore_positions[hg].add(p)
@@ -1862,7 +1871,7 @@ class GCF(Pan):
 
 			rare_hgs_in_core_genomes = set([])
 			for hg in hg_core_genome_count:
-				if float(hg_core_genome_count[hg])/len(total_core_genomes) < 0.5:
+				if len(total_core_genomes) > 0 and float(hg_core_genome_count[hg])/len(total_core_genomes) < 0.5:
 					rare_hgs_in_core_genomes.add(hg)
 
 			parallel_inputs = []
@@ -1871,7 +1880,7 @@ class GCF(Pan):
 					pe_sample = line.strip().split('\t')[0]
 					pe_sample_reads = line.strip().split('\t')[1:]
 					parallel_inputs.append([pe_sample, pe_sample_reads, snv_mining_outdir, phased_alleles_outdir,
-											dict(gene_ignore_positions), dict(gene_core_positions), dict(gene_pos_to_msa_pos),
+											defaultdict(set, gene_ignore_positions), dict(gene_core_positions), dict(gene_pos_to_msa_pos),
 											dict(msa_pos_to_gene_allele), dict(gene_pos_to_allele), dict(msa_pos_alleles),
 											dict(msa_pos_ambiguous_freqs), min_hetero_prop, min_allele_depth,
 											allow_phasing, metagenomic, specific_homolog_groups, set(self.core_homologs),
@@ -2065,7 +2074,7 @@ def phase_and_id_snvs(input_args):
 
 		#hpr_handle.write('\n'.join(report_lines) + '\n')
 
-		if (len(refined_present_homolog_groups) < 5) or (len(refined_present_homolog_groups.intersection(protocluster_core_homologs)) == 0) or (len(refined_present_homolog_groups.intersection(core_homologs))/float(len(core_homologs.difference(mge_hgs))) < 0.7 and len(refined_present_homolog_groups.intersection(specific_homolog_groups)) == 0):
+		if (len(refined_present_homolog_groups) < 5) or (len(refined_present_homolog_groups.intersection(protocluster_core_homologs)) == 0) or (len(refined_present_homolog_groups.intersection(core_homologs))/float(max(1, len(core_homologs.difference(mge_hgs)))) < 0.7 and len(refined_present_homolog_groups.intersection(specific_homolog_groups)) == 0):
 			no_handle.close()
 			hpr_handle.close()
 			return
@@ -2091,6 +2100,11 @@ def phase_and_id_snvs(input_args):
 					pos_allele_support[hg][pos]['TOTAL'] = sum([a,c,g,t])
 					filt_result_handle.write(line + '\n')
 		filt_result_handle.close()
+
+		if total_sites == 0:
+			no_handle.close()
+			hpr_handle.close()
+			return
 
 		trimmed_depth_median = statistics.median(depths_at_all_refined_present_hgs)
 		trimmed_depth_mad = median_abs_deviation(depths_at_all_refined_present_hgs, scale="normal")
@@ -2121,7 +2135,7 @@ def phase_and_id_snvs(input_args):
 			desman_issue = False
 			try:
 				subprocess.call(' '.join(desman_variant_filter_cmd), shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, executable='/bin/bash')
-				logObject.info('Successfully ran: %s' % ' '.join(desman_variant_filter_cmd))
+				if logObject: logObject.info('Successfully ran: %s' % ' '.join(desman_variant_filter_cmd))
 			except Exception as e:
 				if logObject:
 					logObject.error('Had an issue running: %s' % ' '.join(desman_variant_filter_cmd))
@@ -2145,7 +2159,7 @@ def phase_and_id_snvs(input_args):
 									'Running Desman for strain inference with the following command: %s' % ' '.join(desmand_inferstrains_cmd))
 							try:
 								subprocess.call(' '.join(desmand_inferstrains_cmd), shell=True, stdout=sys.stderr, stderr=sys.stderr, executable='/bin/bash')
-								logObject.info('Successfully ran: %s' % ' '.join(desmand_inferstrains_cmd))
+								if logObject: logObject.info('Successfully ran: %s' % ' '.join(desmand_inferstrains_cmd))
 							except Exception as e:
 								if logObject:
 									logObject.error(
@@ -2161,7 +2175,7 @@ def phase_and_id_snvs(input_args):
 								desman_resolvehap_cmd))
 					try:
 						subprocess.call(' '.join(desman_resolvehap_cmd), shell=True, stdout=sys.stderr, stderr=sys.stderr, executable='/bin/bash')
-						logObject.info('Successfully ran: %s' % ' '.join(desman_resolvehap_cmd))
+						if logObject: logObject.info('Successfully ran: %s' % ' '.join(desman_resolvehap_cmd))
 					except Exception as e:
 						if logObject:
 							logObject.error('Had an issue running: %s' % ' '.join(desman_resolvehap_cmd))
@@ -2200,20 +2214,13 @@ def phase_and_id_snvs(input_args):
 								haplotype_num = math.floor(i/4)
 								if haplotype_num > number_of_haplotypes: number_of_haplotypes = haplotype_num
 								if allele_call == '1':
-									if (i+1) % 4 == 0:
-										allele_base = 'T'
-									elif (i+1) % 3 == 0:
-										allele_base = 'G'
-									elif (i+1) % 2 == 0:
-										allele_base = 'C'
-									else:
-										allele_base = 'A'
+									allele_base = 'ACGT'[i % 4]
 
 									allele_depth = pos_allele_support[hg][position][allele_base]
 
 									if allele_depth >= min_allele_depth and not depth_below_expectation and \
 											not depth_above_expectation and not ambiguity_region_flag and \
-											haplotype_allele_at_position[hg][position] == None:
+											haplotype_allele_at_position[hg][haplotype_num][position] == None:
 										haplotype_allele_at_position[hg][haplotype_num][position] = allele_base
 									else:
 										haplotype_allele_at_position[hg][haplotype_num][position] = '-'
@@ -2269,7 +2276,7 @@ def phase_and_id_snvs(input_args):
 
 		for hg in haplotype_sequences:
 			bgc_fasta_file = phased_alleles_outdir + hg + '.fasta'
-			bgc_fasta_handle = open(bgc_fasta_file, 'a+')
+			bgc_fasta_handle = open(bgc_fasta_file, 'w')
 			for hi in haplotype_sequences[hg]:
 				seq = haplotype_sequences[hg][hi]
 				codons = [str(seq)[i:i + 3] for i in range(0, len(str(seq)), 3)]
@@ -2376,8 +2383,11 @@ def phase_and_id_snvs(input_args):
 						site_total_coverage = pos_allele_support[hg][msa_pos]['TOTAL']
 						site_allele_coverage = pos_allele_support[hg][msa_pos][alt_al]
 
-						site_total_coverage_standardized = (site_total_coverage - trimmed_depth_median)/float(trimmed_depth_mad)
-						site_allele_coverage_standardized = (site_allele_coverage - trimmed_depth_median) / float(trimmed_depth_mad)
+						site_total_coverage_standardized = 'NA'
+						site_allele_coverage_standardized = 'NA'
+						if trimmed_depth_mad > 0:
+							site_total_coverage_standardized = round((site_total_coverage - trimmed_depth_median)/float(trimmed_depth_mad), 3)
+							site_allele_coverage_standardized = round((site_allele_coverage - trimmed_depth_median) / float(trimmed_depth_mad), 3)
 
 						site_major_allele_count = max([pos_allele_support[hg][msa_pos]['A'],
 													   pos_allele_support[hg][msa_pos]['C'],
@@ -2388,8 +2398,8 @@ def phase_and_id_snvs(input_args):
 							snv_is_major_allele = True
 
 						no_handle.write('\t'.join([str(x) for x in [gcf_id, pe_sample, hg, msa_pos,
-															round(site_total_coverage_standardized,3),
-															round(site_allele_coverage_standardized,3), snv_is_major_allele,
+															site_total_coverage_standardized,
+															site_allele_coverage_standardized, snv_is_major_allele,
 															alt_al, codon_position, alt_codon, alt_aa, alt_aa_novel, dn_or_ds,
 															ts_or_tv, ref_al, sample, gene, ref_pos,
 															ref_codon, ref_aa, snv_support_count, snv_support_reads]]) + '\n')
@@ -2740,7 +2750,7 @@ def snv_miner_paired(input_args):
 							first_real_alignment_pos = None
 							last_real_alignment_pos = None
 							indel_positions = set([])
-							for b in read.get_aligned_pairs(with_seq=True):
+							for b in read_alignment.get_aligned_pairs(with_seq=True):
 								if b[0] != None and b[1] != None and b[2] != None:
 									if first_real_alignment_pos == None:
 										first_real_alignment_pos = b[1]
@@ -3065,6 +3075,7 @@ def popgen_analysis_of_hg(inputs):
 	high_ambiguity_sequences = set([])
 	with open(codon_alignment_fasta) as ocaf:
 		for rec in SeqIO.parse(ocaf, 'fasta'):
+			sample_id = rec.id.split('|')[0]
 			if sample_population != None and population != None and population != sample_population[sample_id]: continue
 			total_nonambiguous_positions = 0
 			gap_nonambiguous_positions = 0
@@ -3254,7 +3265,9 @@ def popgen_analysis_of_hg(inputs):
 		for pi, pop in enumerate(pop_count_with_hg):
 			other_count = sum([x[1] for x in pop_count_with_hg.items() if x[0] != pop])
 			other_total = sum([x[1] for x in population_counts.items() if x[0] != pop])
-			odds, pval = fisher_exact([[pop_count_with_hg[pop], population_counts[pop]], [other_count, other_total]])
+			# 2x2 contingency table: rows = focal population / other populations, columns = samples with / without HG
+			pop_count = pop_count_with_hg[pop]
+			odds, pval = fisher_exact([[pop_count, population_counts[pop] - pop_count], [other_count, other_total - other_count]])
 			fishers_pvals.append(pval)
 			pds_within = []
 			for si1, s1 in enumerate(sorted(population_samples[pop])):
@@ -3298,7 +3311,7 @@ def popgen_analysis_of_hg(inputs):
 
 		fisher_pval = "NA"
 		if len(fishers_pvals) > 0:
-			fisher_pval = min(fishers_pvals)*len(fishers_pvals)
+			fisher_pval = min(1.0, min(fishers_pvals)*len(fishers_pvals))
 
 		pop_rel_freqs = []
 		for p in population_counts:
@@ -3389,7 +3402,7 @@ def identify_gcf_instances(input_args):
 	for scaffold in hgs_ordered_dict:
 		hgs_ordered = hgs_ordered_dict[scaffold]
 		lts_ordered = lts_ordered_dict[scaffold]
-		hg_seq = numpy.array(list(hgs_ordered))
+		hg_seq = np.array(list(hgs_ordered))
 		hmm_predictions = model.predict(hg_seq)
 
 		gcf_state_lts = []
@@ -3401,16 +3414,16 @@ def identify_gcf_instances(input_args):
 				gcf_state_lts.append(lt)
 				gcf_state_hgs.append(hg)
 			if hg_state == 1 or i == (len(hmm_predictions) - 1):
-				if len(set(gcf_state_hgs).difference("other")) >= 3:
+				if len(set(gcf_state_hgs).difference({'other'})) >= 3:
 					boundary_lt_featured = False
 					features_specific_hg = False
 					features_protocluster_hg = False
-					if len(protocluster_core_homologs.intersection(set(gcf_state_hgs).difference('other'))) > 0: features_protocluster_hg = True
-					if len(boundary_genes.intersection(set(gcf_state_lts).difference('other'))) > 0: boundary_lt_featured = True
-					if len(specific_hgs.intersection(set(gcf_state_hgs).difference('other'))) > 0: features_specific_hg = True
+					if len(protocluster_core_homologs.intersection(set(gcf_state_hgs).difference({'other'}))) > 0: features_protocluster_hg = True
+					if len(boundary_genes.intersection(set(gcf_state_lts).difference({'other'}))) > 0: boundary_lt_featured = True
+					if len(specific_hgs.intersection(set(gcf_state_hgs).difference({'other'}))) > 0: features_specific_hg = True
 					sample_gcf_predictions.append([gcf_state_lts, gcf_state_hgs, len(gcf_state_lts),
-												   len(set(gcf_state_hgs).difference("other")),
-												   len(set(gcf_state_hgs).difference("other").intersection(core_homologs)), scaffold, boundary_lt_featured,
+												   len(set(gcf_state_hgs).difference({'other'})),
+												   len(set(gcf_state_hgs).difference({'other'}).intersection(core_homologs)), scaffold, boundary_lt_featured,
 												   features_specific_hg, features_protocluster_hg])
 				gcf_state_lts = []
 				gcf_state_hgs = []

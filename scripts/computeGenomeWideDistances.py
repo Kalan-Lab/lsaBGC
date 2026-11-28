@@ -139,7 +139,8 @@ def main():
     try:
         assert(method.upper() in set(['MASH', 'FASTANI', 'COMPAREM']))
     except:
-        sys.stderr.write("Selected method for calculating ANI/AAI not one of the accepted options. Exiting now ...")
+        sys.stderr.write("Selected method for calculating ANI/AAI not one of the accepted options. Exiting now ...\n")
+        sys.exit(1)
 
     """
     START WORKFLOW

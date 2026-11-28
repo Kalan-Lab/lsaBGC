@@ -224,11 +224,13 @@ def main():
                     #    similar_samples.append(sorted([s1, s2]))
                     #    similar_sample_set.add(s1)
                     #    similar_sample_set.add(s2)
-                    s2_n50 = sample_assembly_n50s[s2]
-                    if s1_n50 >= s2_n50:
-                        redundant_samples.add(s2)
-                    else:
-                        redundant_samples.add(s1)
+                    # with FastANI, only consider samples redundant if they also meet the shared coverage cutoff
+                    if (not use_fastani) or (gw_pairwise_comparisons[s1][s2] >= shared_cutoff and gw_pairwise_comparisons[s2][s1] >= shared_cutoff):
+                        s2_n50 = sample_assembly_n50s[s2]
+                        if s1_n50 >= s2_n50:
+                            redundant_samples.add(s2)
+                        else:
+                            redundant_samples.add(s1)
             printlist.append(str(1.0-gw_pairwise_similarities[s1][s2]))
         mash_matrix_handle.write('\t'.join(printlist) + '\n')
     mash_matrix_handle.close()

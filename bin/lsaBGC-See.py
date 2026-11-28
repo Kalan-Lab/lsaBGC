@@ -131,7 +131,7 @@ def lsaBGC_See():
     parameter_values = [gcf_listing_file, orthofinder_matrix_file, outdir, gcf_id, species_phylogeny, cpus,
                         sample_set_file, bgc_prediction_software, create_gcf_phylogeny, only_scc]
     parameter_names = ["GCF Listing File", "OrthoFinder Orthogroups.csv File", "Output Directory", "GCF Identifier",
-                       "Species Phylogeny Newick File", "Sample Retention Set", "cpus", "BGC Prediction Identifier",
+                       "Species Phylogeny Newick File", "cpus", "Sample Retention Set", "BGC Prediction Identifier",
                        "Create GCF Phylogeny?", "Use only SCC Homolog Groups for Creating GCF Phylogeny?"]
     util.logParametersToFile(parameters_file, parameter_names, parameter_values)
     logObject.info("Done saving parameters!")
@@ -184,7 +184,7 @@ def lsaBGC_See():
         logObject.info("Creating phylogeny using FastTree2 after creating concatenated BGC alignment and processing to remove sites with high rates of missing data!")
         GCF_Object.constructGCFPhylogeny(outdir + 'BGC_SCCs_Concatenated.fasta', outdir + 'BGC_SCCs_Concatenated.nwk', only_scc=only_scc)
         GCF_Object.modifyPhylogenyForSamplesWithMultipleBGCs(outdir + 'BGC_SCCs_Concatenated.nwk', outdir + 'BGC_SCCs_Concatenated.edited.nwk', prune_set=sample_retention_set)
-        if not os.path.isfile(outdir + "BGC_Visualization.iTol.txt"):
+        if not os.path.isfile(outdir + 'BGCs_Visualization.iTol.txt'):
             GCF_Object.createItolBGCSeeTrack(outdir + 'BGCs_Visualization.iTol.txt')
         GCF_Object.visualizeGCFViaR(outdir + 'BGCs_Visualization.gggenes.txt',
                                     outdir + 'BGCs_Visualization.heatmap.txt',

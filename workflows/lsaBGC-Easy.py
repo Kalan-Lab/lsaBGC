@@ -160,16 +160,11 @@ def lsaBGC_Easy():
 		sys.stderr.write('Panaroo requested for orthology determination - which is more scalable\nso the --ignore_limits argument will also be turned on.\n')
 		ignore_limits_flag = True
 		
-	try:
-		assert (bgc_prediction_software in set(['ANTISMASH', 'DEEPBGC', 'GECCO']))
-		if docker_mode:
-			try:
-				assert(bgc_prediction_software in set(['ANTISMASH', 'GECCO']))
-			except:
-				sys.stderr.write('Only antiSMASH and GECCO are supported in Docker mode currently.\n')
-				sys.exit(1)
-	except:
+	if not bgc_prediction_software in set(['ANTISMASH', 'DEEPBGC', 'GECCO']):
 		sys.stderr.write('BGC prediction software option is not a valid option.\n')
+		sys.exit(1)
+	if docker_mode and not bgc_prediction_software in set(['ANTISMASH', 'GECCO']):
+		sys.stderr.write('Only antiSMASH and GECCO are supported in Docker mode currently.\n')
 		sys.exit(1)
 	if user_genomes_directory:
 		try:
@@ -372,12 +367,12 @@ def lsaBGC_Easy():
 
 		actino_hmm_file = lsaBGC_main_directory + '/db/Actinobacteria.hmm'
 		bacteria_hmm_file = lsaBGC_main_directory + '/db/Bacteria.hmm'
-		universal_hmm_file = lsaBGC_main_directory + '/db/Universal-et-al-Hug.hmm'
+		universal_hmm_file = lsaBGC_main_directory + '/db/Universal-Hug-et-al.hmm'
 
 		gtotree_model_arg = gtotree_model
 		if gtotree_model == 'Actinobacteria' and os.path.isfile(actino_hmm_file): gtotree_model_arg =  actino_hmm_file
 		elif gtotree_model == 'Bacteria' and os.path.isfile(bacteria_hmm_file): gtotree_model_arg = bacteria_hmm_file
-		elif gtotree_model == 'Universal-et-al-Hug' and os.path.isfile(universal_hmm_file): gtotree_model_arg = universal_hmm_file
+		elif gtotree_model == 'Universal-Hug-et-al' and os.path.isfile(universal_hmm_file): gtotree_model_arg = universal_hmm_file
 
 		gtotree_cmd = ['GToTree', '-A', all_proteomes_listing_file, '-H', gtotree_model_arg, '-n', str(max([cpus, 4])),
 					   '-j', str(parallel_jobs_4cpu), '-M', str(max([cpus, 4])), '-o', gtotree_outdir]
@@ -463,7 +458,7 @@ def lsaBGC_Easy():
 		for sc in L:
 			cluster_sample_n50 = []
 			for s in sc:
-				cluster_sample_n50.append([s, n50])
+				cluster_sample_n50.append([s, sample_n50s[s]])
 			for i, s in enumerate(sorted(cluster_sample_n50, key=itemgetter(1, 0), reverse=True)):
 				if i == 0:
 					samples_to_keep_handle.write(s[0] + '\n')
@@ -596,8 +591,8 @@ def lsaBGC_Easy():
 		sys.stderr.write("************************\nLooks like you didn't run the BGC prediction commands (or at least successfully),\nplease run them in a different environment where %s is present in the environment.\nOnly after they have been successfully run and written to the directory:\n%s\ncan you restart the lsaBGC command. Here are the %s commands again:\n%s\n" % (bgc_prediction_software, primary_bgc_pred_directory, bgc_prediction_software, cmd_file))
 		sys.exit(1)
 	elif bgc_prediction_count == 0:
-		logObject.error("************************\nLooks like no BGCs were predicted in any of your genomes, thus there is not much we can do\ndownstream - perhaps try running antiSMASH/GECCO/DeepBGC for a few genomes to confirm this isn\t' an lsaBGC configuration issue.',\nplease run them in a different environment where %s is present in the environment.\nOnly after they have been successfully run and written to the directory:\n%s\ncan you restart the lsaBGC command. Here are the paths to the %s commands again:\n%s" % (bgc_prediction_software, cmd_file))
-		sys.stderr.write("************************\nLooks like no BGCs were predicted in any of your genomes, thus there is not much we can do\ndownstream - perhaps try running antiSMASH/GECCO/DeepBGC for a few genomes to confirm this isn\t' an lsaBGC configuration issue.',\nplease run them in a different environment where %s is present in the environment.\nOnly after they have been successfully run and written to the directory:\n%s\ncan you restart the lsaBGC command. Here are the paths to the %s commands again:\n%s\n" % (bgc_prediction_software, cmd_file))
+		logObject.error("************************\nLooks like no BGCs were predicted in any of your genomes, thus there is not much we can do\ndownstream - perhaps try running antiSMASH/GECCO/DeepBGC for a few genomes to confirm this isn't an lsaBGC configuration issue,\nplease run them in a different environment where %s is present in the environment.\nOnly after they have been successfully run and written to the directory:\n%s\ncan you restart the lsaBGC command. Here are the paths to the %s commands again:\n%s" % (bgc_prediction_software, primary_bgc_pred_directory, bgc_prediction_software, cmd_file))
+		sys.stderr.write("************************\nLooks like no BGCs were predicted in any of your genomes, thus there is not much we can do\ndownstream - perhaps try running antiSMASH/GECCO/DeepBGC for a few genomes to confirm this isn't an lsaBGC configuration issue,\nplease run them in a different environment where %s is present in the environment.\nOnly after they have been successfully run and written to the directory:\n%s\ncan you restart the lsaBGC command. Here are the paths to the %s commands again:\n%s\n" % (bgc_prediction_software, primary_bgc_pred_directory, bgc_prediction_software, cmd_file))
 		sys.exit(0)
 
 	primary_bgcs_listing_file = outdir + 'BGCs_in_Primary_Genomes.txt'
@@ -690,7 +685,11 @@ def lsaBGC_Easy():
 	if os.path.isfile(bigscape_listing_file):
 		bigscape_prog_location, pfam_directory = open(bigscape_listing_file).readlines()[0].strip().split('\t')
 	bigscape_results_dir = outdir + 'BiG_SCAPE_Clustering_Results/'
-	if use_bigscape_flag and not os.path.isdir(bigscape_results_dir) and os.path.isfile(bigscape_prog_location):
+	if use_bigscape_flag and (bigscape_prog_location == None or not os.path.isfile(bigscape_prog_location)):
+		logObject.warning('BiG-SCAPE requested but its location could not be found (was setup_bigscape.py run?), will use lsaBGC-Cluster instead.')
+		sys.stderr.write('Warning: BiG-SCAPE requested but its location could not be found (was setup_bigscape.py run?), will use lsaBGC-Cluster instead.\n')
+		use_bigscape_flag = False
+	if use_bigscape_flag and not os.path.isdir(bigscape_results_dir):
 		bigscape_cmd = ['python', bigscape_prog_location, '-i', primary_bgc_pred_directory, '-o', bigscape_results_dir,
 						'-c', str(cpus), '--pfam_dir', pfam_directory, bigscape_options]
 		bsout = open(outdir+'bigscape_stdout.log', 'w')
@@ -753,7 +752,7 @@ def lsaBGC_Easy():
 								'-o', lsabgc_autoexpansion_results_directory, '-p', bgc_prediction_software]
 		runCmdViaSubprocess(lsabgc_expansion_cmd, logObject,
 							check_directories=[lsabgc_autoexpansion_results_directory, exp_gcf_listing_dir],
-							check_files=[exp_orthogroups_matrix_file, exp_orthogroups_matrix_file])
+							check_files=[exp_orthogroups_matrix_file, exp_annotation_listing_file])
 
 	if not perform_auto_expansion_flag:
 		exp_annotation_listing_file = annotation_listing_file
@@ -790,7 +789,7 @@ def lsaBGC_Easy():
 
 	gseef_results_dir = outdir + 'GSeeF_Results/'
 	gseef_final_results_dir = gseef_results_dir + 'Final_Results/'
-	if not os.path.isdir(gseef_results_dir):
+	if not os.path.isdir(gseef_final_results_dir):
 		if os.path.isdir(gseef_results_dir):
 			shutil.rmtree(gseef_results_dir)
 
@@ -806,7 +805,7 @@ def lsaBGC_Easy():
 			t.write(format=1, outfile=pruned_species_tree_file)
 		except Exception as e:
 			sys.stderr.write('Issues with creating pruned species tree for GSeeF analysis!\n')
-			sys.stderr.write(e + '\n')
+			sys.stderr.write(str(e) + '\n')
 			logObject.error('Issues with creating pruned species tree for GSeeF analysis!')
 			sys.exit(1)
 
@@ -864,7 +863,7 @@ def checkUlimitSettings(num_genomes, logObject):
 			"Too many files will be produced and need to be read at once by OrthoFinder2. Your system requires root privs to change this, which I do not recommend. See the following OrthoFinder2 Github issue for more details: https://github.com/davidemms/OrthoFinder/issues/384")
 		sys.stderr.write(
 			"Too many files will be produced and need to be read at once by OrthoFinder2. Your system requires root privs to change this, which I do not recommend. See the following OrthoFinder2 Github issue for more details: https://github.com/davidemms/OrthoFinder/issues/384")
-		sys.exit()
+		sys.exit(1)
 	if num_files < uS and num_files < uH:
 		logObject.info(
 			"Great news! Your ulimit settings look good and we believe OrthoFinder2 should be able to run smoothly!")

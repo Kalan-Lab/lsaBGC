@@ -27,11 +27,9 @@ Documentation can currently be found on this Github repo's wiki: https://github.
 6. [visualize_BGC-ome - quick and simple visualization of a sample's BGC-ome](https://github.com/Kalan-Lab/lsaBGC/wiki/19.-Plot-Sample-BGC-ome)
 7. [***new***: Investigate a single cluster of related BGCs using the sibling suite *zol*](https://github.com/Kalan-Lab/zol)
 
-## IMPORTANT: PLEASE USE v1.52+:
+## IMPORTANT: PLEASE USE v1.60+:
 
-Please make sure to use v1.52+ of the pipeline - if you are using `lsaBGC-Easy.py` with antiSMASH, the default settings for antiSMASH based BGC prediction from v1.38 to v1.51 included the argument `--taxon fungi` by mistake. It should only be the default for the analagous `lsaBGC-Euk-Easy.py` program. 
-
-In v1.53, we added missing singleton CDS features that were regarded as faulty by Panaroo analysis but might correspond to BGCs according to BGC prediction software. We also added a separate processing for resolved hierarchical ortholog groups from OrthoFinder analysis when working with fungal genomes to more directly use the results as is, rather than performing customized processing developed for investigation of bacterial genomes.
+Please make sure to use v1.60+ of the pipeline. v1.60 fixes a number of bugs found throughout the suite, several of which could silently produce incorrect results (rather than errors) in earlier versions.
 
 ## Installation:
 
@@ -41,10 +39,9 @@ Installation can be performed via conda (see below for Docker) and should take ~
 
 ```bash
 # 1. download latest release and uncompress
-curl -o lsaBGC.tar.gz https://github.com/Kalan-Lab/lsaBGC/archive/refs/tags/v1.55.tar.gz
-cd lsaBGC-1.54/
-
-cd lsaBGC/
+curl -L -o lsaBGC.tar.gz https://github.com/Kalan-Lab/lsaBGC/archive/refs/tags/v1.60.tar.gz
+tar -zxvf lsaBGC.tar.gz
+cd lsaBGC-1.60/
 
 # 2. create conda environment using yaml file and activate it!
 # For a much faster installation replace "conda" in the following

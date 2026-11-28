@@ -289,17 +289,22 @@ def lsaBGC_Ready():
             uS = int(uS)
         else:
             uS = 1e15
-        if num_files > uS:
-            logObject.warning(
-                "Because many files will be produced and need to be read at once by OrthoFinder2, we are increasing the current shell's limits! Five second pause to allow you to exit the program if you do not which to continue")
-            sleep(5)
-            resource.setrlimit(resource.RLIMIT_NOFILE, (250000, 250000))
         if num_files > uH:
             logObject.error(
                 "Too many files will be produced and need to be read at once by OrthoFinder2. Your system requires root privs to change this, which I do not recommend. See the following OrthoFinder2 Github issue for more details: https://github.com/davidemms/OrthoFinder/issues/384")
             sys.stderr.write(
                 "Too many files will be produced and need to be read at once by OrthoFinder2. Your system requires root privs to change this, which I do not recommend. See the following OrthoFinder2 Github issue for more details: https://github.com/davidemms/OrthoFinder/issues/384")
-            sys.exit()
+            sys.exit(1)
+        if num_files > uS:
+            logObject.warning(
+                "Because many files will be produced and need to be read at once by OrthoFinder2, we are increasing the current shell's limits! Five second pause to allow you to exit the program if you do not which to continue")
+            sleep(5)
+            # unprivileged processes can only raise the soft limit up to the current hard limit
+            current_hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+            new_soft_limit = 250000
+            if current_hard_limit != resource.RLIM_INFINITY:
+                new_soft_limit = min(new_soft_limit, current_hard_limit)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (new_soft_limit, current_hard_limit))
     except:
         logObject.error("Difficulties validating ulimit settings are properly set to allow for successful OrthoFinder2 run.")
         raise RuntimeError("Difficulties validating ulimit settings are properly set to allow for successful OrthoFinder2 run.")
@@ -349,8 +354,10 @@ def lsaBGC_Ready():
                                 logObject, cpus=cpus, use_pyrodigal=use_pyrodigal, locus_tag_length=4)
         else:
             # genomes are provided as Genbanks with CDS features
+            # do not clear the directory if it was already created (and populated) when processing primary genomes
             gene_name_mapping_outdir = outdir + 'Mapping_of_New_Gene_Names_to_Original/'
-            util.setupReadyDirectory([gene_name_mapping_outdir])
+            if not os.path.isdir(gene_name_mapping_outdir):
+                util.setupReadyDirectory([gene_name_mapping_outdir])
             util.processGenomesAsGenbanks(additional_sample_genomes, additional_proteomes_directory,
                                           additional_genbanks_directory, gene_name_mapping_outdir, logObject,
                                           cpus=cpus, locus_tag_length=4)

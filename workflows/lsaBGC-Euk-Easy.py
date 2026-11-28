@@ -380,7 +380,7 @@ def lsaBGC_Euk_Easy():
 		for sc in L:
 			cluster_sample_n50 = []
 			for s in sc:
-				cluster_sample_n50.append([s, n50])
+				cluster_sample_n50.append([s, sample_n50s[s]])
 			for i, s in enumerate(sorted(cluster_sample_n50, key=itemgetter(1, 0), reverse=True)):
 				if i == 0:
 					samples_to_keep_handle.write(s[0] + '\n')
@@ -586,7 +586,11 @@ def lsaBGC_Euk_Easy():
 	if os.path.isfile(bigscape_listing_file):
 		bigscape_prog_location, pfam_directory = open(bigscape_listing_file).readlines()[0].strip().split('\t')
 	bigscape_results_dir = outdir + 'BiG_SCAPE_Clustering_Results/'
-	if use_bigscape_flag and not os.path.isdir(bigscape_results_dir) and os.path.isfile(bigscape_prog_location):
+	if use_bigscape_flag and (bigscape_prog_location == None or not os.path.isfile(bigscape_prog_location)):
+		logObject.warning('BiG-SCAPE requested but its location could not be found (was setup_bigscape.py run?), will use lsaBGC-Cluster instead.')
+		sys.stderr.write('Warning: BiG-SCAPE requested but its location could not be found (was setup_bigscape.py run?), will use lsaBGC-Cluster instead.\n')
+		use_bigscape_flag = False
+	if use_bigscape_flag and not os.path.isdir(bigscape_results_dir):
 		bigscape_cmd = ['python', bigscape_prog_location, '-i', primary_bgc_pred_directory, '-o', bigscape_results_dir,
 						'-c', str(cpus), '--pfam_dir', pfam_directory, bigscape_options]
 		runCmdViaSubprocess(bigscape_cmd, logObject, check_directories=[bigscape_results_dir])
@@ -642,7 +646,7 @@ def lsaBGC_Euk_Easy():
 								'-o', lsabgc_autoexpansion_results_directory, '-p', 'antiSMASH']
 		runCmdViaSubprocess(lsabgc_expansion_cmd, logObject,
 							check_directories=[lsabgc_autoexpansion_results_directory, exp_gcf_listing_dir],
-							check_files=[exp_orthogroups_matrix_file, exp_orthogroups_matrix_file])
+							check_files=[exp_orthogroups_matrix_file, exp_annotation_listing_file])
 
 	if not perform_auto_expansion_flag:
 		exp_annotation_listing_file = annotation_listing_file
@@ -679,7 +683,7 @@ def lsaBGC_Euk_Easy():
 
 	gseef_results_dir = outdir + 'GSeeF_Results/'
 	gseef_final_results_dir = gseef_results_dir + 'Final_Results/'
-	if not os.path.isdir(gseef_results_dir):
+	if not os.path.isdir(gseef_final_results_dir):
 		if os.path.isdir(gseef_results_dir):
 			shutil.rmtree(gseef_results_dir)
 
@@ -695,7 +699,7 @@ def lsaBGC_Euk_Easy():
 			t.write(format=1, outfile=pruned_species_tree_file)
 		except Exception as e:
 			sys.stderr.write('Issues with creating pruned species tree for GSeeF analysis!\n')
-			sys.stderr.write(e + '\n')
+			sys.stderr.write(str(e) + '\n')
 			logObject.error('Issues with creating pruned species tree for GSeeF analysis!')
 			sys.exit(1)
 
@@ -763,7 +767,7 @@ def checkUlimitSettings(num_genomes, logObject):
 			"Too many files will be produced and need to be read at once by OrthoFinder2. Your system requires root privs to change this, which I do not recommend. See the following OrthoFinder2 Github issue for more details: https://github.com/davidemms/OrthoFinder/issues/384")
 		sys.stderr.write(
 			"Too many files will be produced and need to be read at once by OrthoFinder2. Your system requires root privs to change this, which I do not recommend. See the following OrthoFinder2 Github issue for more details: https://github.com/davidemms/OrthoFinder/issues/384")
-		sys.exit()
+		sys.exit(1)
 	if num_files < uS and num_files < uH:
 		logObject.info(
 			"Great news! Your ulimit settings look good and we believe OrthoFinder2 should be able to run smoothly!")
@@ -796,8 +800,8 @@ def hasCDSFeatures(gbk_path, logObject):
 						break
 		return (has_cds)
 	except Exception:
-		sys.stderr.write('Issues parsing %s as GenBank.\n')
-		logObject.write('Issues parsing %s as GenBank.')
+		sys.stderr.write('Issues parsing %s as GenBank.\n' % gbk_path)
+		logObject.warning('Issues parsing %s as GenBank.' % gbk_path)
 		return False
 
 if __name__ == '__main__':

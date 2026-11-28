@@ -133,9 +133,9 @@ def main():
         sys.stderr.write('Issues with computing stats!\n')
 
     output_handle = open(output, 'w')
-    output_handle.write('Cosine_Distance\t%f\n' % round(cosine_distance, 3))
+    output_handle.write('Cosine_Distance\t%s\n' % (round(cosine_distance, 3) if cosine_distance != 'NA' else 'NA'))
 
-    if compute_empirical_pval:
+    if compute_empirical_pval and cosine_distance != 'NA':
         emp_pval = 0
         for sim in range(0, 10000):
             if sim % 1000 == 0 and sim > 0:
@@ -166,8 +166,8 @@ def main():
 
         emp_pval_freq = (emp_pval+1)/10001
         output_handle.write('Empirical_Pvalue\t%f\n' % emp_pval_freq)
-    output_handle.write('Spearman_Rho\t%f\n' % round(rho, 3))
-    output_handle.write('Spearman_Pvalue\t%f\n' % round(spm_pval, 3))
+    output_handle.write('Spearman_Rho\t%s\n' % (round(rho, 3) if rho != 'NA' else 'NA'))
+    output_handle.write('Spearman_Pvalue\t%s\n' % (round(spm_pval, 3) if spm_pval != 'NA' else 'NA'))
     output_handle.write('GCF_Codons\t%s\n' % ', '.join(cod_order))
     output_handle.write('GCF_Codon_Frequencies\t%s\n' % ', '.join([str(x) for x in gcf_cod_freqs]))
     output_handle.write('Background_Codon_Frequencies\t%s\n' % ', '.join([str(x) for x in bkg_cod_freqs]))

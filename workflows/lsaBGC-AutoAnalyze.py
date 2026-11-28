@@ -77,7 +77,7 @@ def create_parser():
 	parser.add_argument('-m', '--orthofinder_matrix', help="OrthoFinder homolog group by sample matrix.", required=True)
 	parser.add_argument('-o', '--output_directory', help="Parent output/workspace directory.", required=True)
 	parser.add_argument('-k', '--sample_set', help="Sample set to keep in analysis. Should be file with one sample\nid per line.", required=False, default=None)
-	parser.add_argument('-s', '--species_phylogeny', help="Path to species phylogeny. If not provided a FastANI based neighborjoining\ntree will be constructed and used.", default=None, required=False)
+	parser.add_argument('-s', '--species_phylogeny', help="Path to species phylogeny in Newick format.", required=True)
 	parser.add_argument('-w', '--expected_similarities', help="Path to file listing expected similarities between genomes/samples. This is\ncomputed most easily by running lsaBGC-Ready.py with '-t' specified, which will estimate\nsample to sample similarities based on alignment used to create species phylogeny.", required=True)
 	parser.add_argument('-p', '--bgc_prediction_software', help='Software used to predict BGCs (Options: antiSMASH, DeepBGC, GECCO)\n[Default is antiSMASH].', default='antiSMASH', required=False)
 	parser.add_argument('-u', '--populations', help='Path to user defined populations/groupings file. Tab delimited with 2 columns: (1) sample name and (2) group identifier.', required=False, default=None)
@@ -218,8 +218,8 @@ def lsaBGC_AutoAnalyze():
 				for line in odilf:
 					line = line.strip()
 					sample, frw_pe_file, rev_pe_file = line.split('\t')
-					assert(os.path.isfastq(frw_pe_file))
-					assert(os.path.isfastq(rev_pe_file))
+					assert(util.is_fastq(frw_pe_file))
+					assert(util.is_fastq(rev_pe_file))
 					assert(sample in all_samples)
 		except:
 			raise RuntimeError('DiscoVary paired-end sequencing data listings file does not meet expected formatting.')
@@ -439,7 +439,7 @@ def lsaBGC_AutoAnalyze():
 		if not os.path.isfile(lsabgc_mibigmap_checkpoint) and run_mibig_mapper:
 			os.system('rm -rf %s' % gcf_mbm_outdir)
 			cmd = ['lsaBGC-MIBiGMapper.py', '-g', gcf_listing_file, '-m', orthofinder_matrix_file, '-o', gcf_mbm_outdir,
-				   '-i', gcf_id,  '-c', str(cpus)]
+				   '-i', gcf_id, '-p', bgc_prediction_software, '-c', str(cpus)]
 			try:
 				#print(' '.join(cmd))
 				util.run_cmd(cmd, logObject)
@@ -455,7 +455,7 @@ def lsaBGC_AutoAnalyze():
 			if not os.path.isfile(lsabgc_discovary_checkpoint):
 				os.system('rm -rf %s' % gcf_dis_outdir)
 				cmd = ['lsaBGC-DiscoVary.py', '-g', gcf_listing_file, '-m', orthofinder_matrix_file, '-o',
-					   gcf_dis_outdir, '-i', gcf_id, '-c', str(cpus), '-p', discovary_input_listing, '-a',
+					   gcf_dis_outdir, '-i', gcf_id, '-c', str(cpus), '-s', discovary_input_listing, '-p', bgc_prediction_software, '-a',
 					   gcf_pop_outdir + 'Codon_Alignments_Listings.txt', '-l', input_listing_file]
 				try:
 					util.run_cmd(cmd, logObject, stderr=sys.stderr, stdout=sys.stdout)
@@ -497,7 +497,10 @@ def lsaBGC_AutoAnalyze():
 	hg_gcfs = defaultdict(set)
 	likely_mge_hgs = set([])
 	combined_consensus_similarity_handle.write('\t'.join(['GCF', 'GCF_Order', 'Homolog_Group', 'Homolog_Group_Order', 'label', 'Difference_to_Consensus_Sequence']) + '\n')
-	for i, g in enumerate(os.listdir(gcf_listing_dir)):
+	pop_header_written = False
+	div_header_written = False
+	mib_header_written = False
+	for g in os.listdir(gcf_listing_dir):
 		gcf_id = g.split('.txt')[0]
 
 		gcf_pop_outdir = pop_outdir + gcf_id + '/'
@@ -508,20 +511,29 @@ def lsaBGC_AutoAnalyze():
 		gcf_div_results = gcf_div_outdir + 'Relative_Divergence_Report.txt'
 		gcf_mib_results = gcf_mib_outdir + 'GCF_to_MIBiG_Relations.txt'
 
-		include_header = False
-		if i == 0: include_header = True
-		if os.path.isfile(gcf_pop_results_unrefined): writeToOpenHandle(gcf_pop_results_unrefined, combined_orthoresults_unrefined_handle, include_header)
-		if os.path.isfile(gcf_div_results): writeToOpenHandle(gcf_div_results, combined_divergence_results_handle, include_header)
+		# headers are written once, from the first GCF which actually has the respective result file
+		if os.path.isfile(gcf_pop_results_unrefined):
+			writeToOpenHandle(gcf_pop_results_unrefined, combined_orthoresults_unrefined_handle, not pop_header_written)
+			pop_header_written = True
+		if os.path.isfile(gcf_div_results):
+			writeToOpenHandle(gcf_div_results, combined_divergence_results_handle, not div_header_written)
+			div_header_written = True
 
 		if os.path.isfile(gcf_mib_results):
 			with open(gcf_mib_results) as ogmr:
-				for i, line in enumerate(ogmr):
+				for li, line in enumerate(ogmr):
 					line = line.strip()
-					if i == 0 and not include_header:
+					if li == 0:
+						if not mib_header_written:
+							combined_mibig_handle.write(line + '\n')
+							mib_header_written = True
 						continue
 					ls = line.split('\t')
 					gcf_hg_to_mibig_prot[ls[0] + '|' + ls[2]].add(ls[3])
 					combined_mibig_handle.write(line + '\n')
+
+		# skip GCFs for which lsaBGC-PopGene did not complete successfully
+		if not os.path.isfile(gcf_pop_results_unrefined): continue
 
 		hg_data = {}
 		hg_coord_info = []
@@ -713,73 +725,73 @@ def lsaBGC_AutoAnalyze():
 	na_format = workbook.add_format({'font_color': '#a6a6a6', 'bg_color': '#FFFFFF', 'italic': True})
 	header_format = workbook.add_format({'bold': True, 'text_wrap': True, 'valign': 'top', 'fg_color': '#D7E4BC', 'border': 1})
 
-	worksheet.conditional_format('A2:BA' + str(num_rows), {'type': 'cell', 'criteria': '==', 'value': '"NA"', 'format': na_format})
+	worksheet.conditional_format('A2:BA' + str(num_rows + 1), {'type': 'cell', 'criteria': '==', 'value': '"NA"', 'format': na_format})
 	worksheet.conditional_format('A1:BA1', {'type': 'cell', 'criteria': '!=', 'value': 'NA', 'format': header_format})
 
 	if run_mibig_mapper:
 		# warn against non-single-copy in GCF context
-		worksheet.conditional_format('I2:I' + str(num_rows), {'type': 'cell', 'criteria': '==', 'value': '"False"', 'format': warn_format})
+		worksheet.conditional_format('I2:I' + str(num_rows + 1), {'type': 'cell', 'criteria': '==', 'value': '"False"', 'format': warn_format})
 
 		# highlight 'key' homolog groups in detection process of BGC
-		worksheet.conditional_format('K2:K' + str(num_rows), {'type': 'cell', 'criteria': '==', 'value': '"True"', 'format': core_format})
+		worksheet.conditional_format('K2:K' + str(num_rows + 1), {'type': 'cell', 'criteria': '==', 'value': '"True"', 'format': core_format})
 
 		# prop gene-clusters with hg
-		worksheet.conditional_format('N2:N' + str(num_rows),
+		worksheet.conditional_format('N2:N' + str(num_rows + 1),
 								 {'type': '2_color_scale', 'min_color': "#f7de99", 'max_color': "#c29006",
 								  "min_value": 0.0, "max_value": 1.0, 'min_type': 'num', 'max_type': 'num'})
 		# gene-lengths
-		worksheet.conditional_format('J2:J' + str(num_rows),
+		worksheet.conditional_format('J2:J' + str(num_rows + 1),
 									 {'type': '2_color_scale', 'min_color': "#a3dee3", 'max_color': "#1ebcc9",
 									  "min_value": 100, "max_value": 2500, 'min_type': 'num', 'max_type': 'num'})
 
 		# taj-d
-		worksheet.conditional_format('P2:P' + str(num_rows),
+		worksheet.conditional_format('P2:P' + str(num_rows + 1),
 									 {'type': '3_color_scale', 'min_color': "#f7a09c", "mid_color": "#e0e0e0",
 									  'min_type': 'num', 'max_type': 'num', 'mid_type': 'num',
 									  'max_color': "#87cefa", "min_value": -2.0, "mid_value": 0.0, "max_value": 2.0})
 
 		# beta-rd
-		worksheet.conditional_format('Q2:Q' + str(num_rows),
+		worksheet.conditional_format('Q2:Q' + str(num_rows + 1),
 									 {'type': '3_color_scale', 'min_color': "#fac087", "mid_color": "#e0e0e0",
 									  'min_type': 'num', 'max_type': 'num', 'mid_type': 'num',
 									  'max_color': "#9eb888", "min_value": 0.75, "mid_value": 1.0, "max_value": 1.25})
 
 		# max beta-rd gc
-		worksheet.conditional_format('R2:R' + str(num_rows),
+		worksheet.conditional_format('R2:R' + str(num_rows + 1),
 									 {'type': '3_color_scale', 'min_color': "#fac087", "mid_color": "#e0e0e0",
 									  'min_type': 'num', 'max_type': 'num', 'mid_type': 'num',
 									  'max_color': "#9eb888", "min_value": 0.75, "mid_value": 1.0, "max_value": 1.25})
 
 	else:
 		# warn against non-single-copy in GCF context
-		worksheet.conditional_format('H2:H' + str(num_rows), {'type': 'cell', 'criteria': '==', 'value': '"False"', 'format': warn_format})
+		worksheet.conditional_format('H2:H' + str(num_rows + 1), {'type': 'cell', 'criteria': '==', 'value': '"False"', 'format': warn_format})
 
 		# highlight 'key' homolog groups in detection process of BGC
-		worksheet.conditional_format('J2:J' + str(num_rows), {'type': 'cell', 'criteria': '==', 'value': '"True"', 'format': core_format})
+		worksheet.conditional_format('J2:J' + str(num_rows + 1), {'type': 'cell', 'criteria': '==', 'value': '"True"', 'format': core_format})
 
 		# prop gene-clusters with hg
-		worksheet.conditional_format('M2:M' + str(num_rows),
+		worksheet.conditional_format('M2:M' + str(num_rows + 1),
 								 {'type': '2_color_scale', 'min_color': "#f7de99", 'max_color': "#c29006",
 								  "min_value": 0.0, "max_value": 1.0, 'min_type': 'num', 'max_type': 'num'})
 		# gene-lengths
-		worksheet.conditional_format('I2:I' + str(num_rows),
+		worksheet.conditional_format('I2:I' + str(num_rows + 1),
 									 {'type': '2_color_scale', 'min_color': "#a3dee3", 'max_color': "#1ebcc9",
 									  "min_value": 100, "max_value": 2500, 'min_type': 'num', 'max_type': 'num'})
 
 		# taj-d
-		worksheet.conditional_format('O2:O' + str(num_rows),
+		worksheet.conditional_format('O2:O' + str(num_rows + 1),
 									 {'type': '3_color_scale', 'min_color': "#f7a09c", "mid_color": "#e0e0e0",
 									  'min_type': 'num', 'max_type': 'num', 'mid_type': 'num',
 									  'max_color': "#87cefa", "min_value": -2.0, "mid_value": 0.0, "max_value": 2.0})
 
 		# beta-rd
-		worksheet.conditional_format('P2:P' + str(num_rows),
+		worksheet.conditional_format('P2:P' + str(num_rows + 1),
 									 {'type': '3_color_scale', 'min_color': "#fac087", "mid_color": "#e0e0e0",
 									  'min_type': 'num', 'max_type': 'num', 'mid_type': 'num',
 									  'max_color': "#9eb888", "min_value": 0.75, "mid_value": 1.0, "max_value": 1.25})
 
 		# max beta-rd gc
-		worksheet.conditional_format('Q2:Q' + str(num_rows),
+		worksheet.conditional_format('Q2:Q' + str(num_rows + 1),
 									 {'type': '3_color_scale', 'min_color': "#fac087", "mid_color": "#e0e0e0",
 									  'min_type': 'num', 'max_type': 'num', 'mid_type': 'num',
 									  'max_color': "#9eb888", "min_value": 0.75, "mid_value": 1.0, "max_value": 1.25})

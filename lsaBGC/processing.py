@@ -71,8 +71,8 @@ def readInAssemblyListing(assembly_listing_file, logObject):
 					assert (util.is_fasta(assembly))
 					sample_assembly_paths[sample] = assembly
 				except:
-					logObject.info('Ignoring sample %s, because assembly at: does not seem to exist or be a FASTA.' % sample)
-					sys.stderr.write('Ignoring sample %s, because assembly at: does not seem to exist or be a FASTA.\n' % sample)
+					logObject.info('Ignoring sample %s, because assembly at %s does not seem to exist or be a FASTA.' % (sample, assembly))
+					sys.stderr.write('Ignoring sample %s, because assembly at %s does not seem to exist or be a FASTA.\n' % (sample, assembly))
 		assert (len(sample_assembly_paths) >= 2)
 		return (sample_assembly_paths)
 	except Exception as e:

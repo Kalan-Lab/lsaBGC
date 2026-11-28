@@ -115,12 +115,20 @@ def p_adjust_bh(p):
 	"""
 	Benjamini-Hochberg p-value correction for multiple hypothesis testing.
 	"""
-	p = np.asfarray(p)
-	by_descend = p.argsort()[::-1]
+	p = np.asarray(p, dtype=float)
+	q = np.full(p.shape, np.nan)
+	# only adjust finite p-values; NaN p-values (e.g. from tests with insufficient data) are kept as NaN
+	# and would otherwise propagate through the cumulative minimum to every adjusted p-value.
+	finite = np.isfinite(p)
+	pf = p[finite]
+	if len(pf) == 0:
+		return q
+	by_descend = pf.argsort()[::-1]
 	by_orig = by_descend.argsort()
-	steps = float(len(p)) / np.arange(len(p), 0, -1)
-	q = np.minimum(1, np.minimum.accumulate(steps * p[by_descend]))
-	return q[by_orig]
+	steps = float(len(pf)) / np.arange(len(pf), 0, -1)
+	qf = np.minimum(1, np.minimum.accumulate(steps * pf[by_descend]))
+	q[finite] = qf[by_orig]
+	return q
 
 def read_codalign_file(codon_alignment_listing_file):
 	try:
@@ -190,7 +198,7 @@ def speciesComparisonMKTest(skin_associated, gcf_id, codon_alignment_file, outpu
 		sys.stderr.write("Output file already exists. Please remove/rename."); raise RuntimeError
 
 	out = open(output, 'w')
-	out.write('gcf_id\thg\tspecies_1\tspecies_2\tpval\tadj_pvalue\tprop_sp1_with_hg\tprop_sp2_with_hg\tsyn_fix\tnonsyn_fix\tsyn_poly\tnonsyn_poly\n')
+	out.write('gcf_id\thg\tspecies_1\tspecies_2\tpval\tadj_pvalue\trate_fold_change\tprop_sp1_with_hg\tprop_sp2_with_hg\tsyn_fix\tnonsyn_fix\tsyn_poly\tnonsyn_poly\n')
 
 	all_pvalues = []
 	all_comp_hgs = []

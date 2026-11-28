@@ -54,7 +54,7 @@ def main():
         assert(os.path.isdir(focal_alignment_dir))
         assert(os.path.isfile(reference_genes_file))
         try:
-            assert(os.path.isfile(comparator_bam_listings_file) or os.path.isfile(kraken_listings_file))
+            assert((comparator_bam_listings_file != None and os.path.isfile(comparator_bam_listings_file)) or (kraken_listings_file != None and os.path.isfile(kraken_listings_file)))
         except:
             raise RuntimeError("Neither comparator bam listing or kraken result listings provided - thus can't filter.")
     except:
@@ -117,7 +117,7 @@ def main():
                 top_read_reflexive_alignment_scpus[read_info[0]][read] = [read_info[1], read_info[2], read_info[3]]
 
     reads_with_conflicting_support = defaultdict(set)
-    if os.path.isfile(comparator_bam_listings_file):
+    if comparator_bam_listings_file != None and os.path.isfile(comparator_bam_listings_file):
         # parse and check for read mapping
         with open(comparator_bam_listings_file) as ocblf:
             for i, line in enumerate(ocblf):
@@ -150,7 +150,7 @@ def main():
                                 bgc_ref_seq = top_read_reflexive_alignment_scpus[sample][r][2].upper()
                                 bgc_ref_seq_rc = str(Seq(bgc_ref_seq).reverse_complement())
                                 if not (bgc_ref_seq in ta[1] or bgc_ref_seq_rc in ta[1]):
-                                    reads_with_conflicting_support[sample].add(read_name)
+                                    reads_with_conflicting_support[sample].add(r)
                 except:
                     raise RuntimeError('Difficulty reading in reference BAM alignment file %s on line %d.' % (alignment_bam_file, i))
 
@@ -165,12 +165,12 @@ def main():
                     with open(kraken_file) as okf:
                         for l in okf:
                             l = l.strip('\n').split('\t')
-                            if not l[1] + '/1' in snv_supporting_reads[sample] and not ls[1] + '/2' in snv_supporting_reads[sample]:
+                            if not l[1] + '/1' in snv_supporting_reads[sample] and not l[1] + '/2' in snv_supporting_reads[sample]:
                                 continue
                             if not l[2] in kraken_taxa:
                                 if l[1] + '/1' in snv_supporting_reads[sample]:
                                     reads_with_conflicting_support[sample].add(l[1] + '/1')
-                                elif ls[1] + '/2' in snv_supporting_reads[sample]:
+                                elif l[1] + '/2' in snv_supporting_reads[sample]:
                                     reads_with_conflicting_support[sample].add(l[1] + '/2')
         except:
             raise RuntimeError('Difficulty reading Kraken2 file %s.' % kraken_file)

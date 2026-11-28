@@ -69,7 +69,7 @@ def setup_annot_dbs():
                 os.system('cat %s >> %s' % (download_path + 'profiles/' + f, ko_phmm_file))
 
             assert(os.path.isfile(ko_phmm_file))
-            listing_handle = open(listing_file, 'w')
+            listing_handle = open(listing_file, 'a+')
             listing_handle.write('ko\t' + ko_annot_info_file + '\t' + ko_phmm_file + '\n')
             listing_handle.close()
             os.system('rm -rf %s %s' % (download_path + 'profiles/', download_path + 'profiles.tar.gz'))
@@ -77,7 +77,7 @@ def setup_annot_dbs():
         pgap_info_file = download_path + 'hmm_PGAP.tsv'
         pgap_phmm_file = download_path + 'PGAP.hmm'
 
-        if not os.path.isfile(pgap_info_file) or not os.path.isfile(pgap_hmm_file):
+        if not os.path.isfile(pgap_info_file) or not os.path.isfile(pgap_phmm_file):
             # Download PGAP HMMs (Includes TIGR)
             print('Setting up PGAP database!')
             os.system('wget https://ftp.ncbi.nlm.nih.gov/hmm/current/hmm_PGAP.HMM.tgz')
@@ -142,6 +142,7 @@ def setup_annot_dbs():
 
     except:
         sys.stderr.write('Error: issues with downloading or seting up annotation database files! Please post to Github issues if unable to figure out!\n')
+        sys.exit(1)
 
     sys.exit(0)
 

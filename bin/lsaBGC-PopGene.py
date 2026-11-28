@@ -138,7 +138,7 @@ def lsaBGC_PopGene():
                        "BGC Prediction Software", "Populations Specification/Listing File", "Sample Retention Set",
                        "Run Analysis for Each Population", "Filter for Outlier Homolog Group Instances",
                        "File with Expected Amino Acid Differences Between Genomes/Samples",
-                       "AAI Similarity Instead of ANI", "Use Regular MAFFT - not MUSCLE super5?", "cpus"]
+                       "Use Regular MAFFT - not MUSCLE super5?", "cpus"]
     util.logParametersToFile(parameters_file, parameter_names, parameter_values)
     logObject.info("Done saving parameters!")
 
@@ -189,7 +189,7 @@ def lsaBGC_PopGene():
     # Step 5: Create codon alignments if not provided a directory with them (e.g. one produced by lsaBGC-See.py)
     logObject.info("User requested construction of phylogeny from SCCs in BGC! Beginning phylogeny construction.")
     logObject.info("Beginning process of creating protein alignments for each homolog group using mafft/or , then translating these to codon alignments using PAL2NAL.")
-    GCF_Object.constructCodonAlignments(outdir, only_scc=False, cpus=cpus, list_alignments=True, filter_outliers=False)
+    GCF_Object.constructCodonAlignments(outdir, only_scc=False, cpus=cpus, list_alignments=True, filter_outliers=False, use_ms5=(not regular_mafft))
     if filter_for_outliers:
         GCF_Object.constructCodonAlignments(outdir, only_scc=False, cpus=cpus, list_alignments=True, filter_outliers=True, use_ms5=(not regular_mafft))
     logObject.info("All codon alignments for SCC homologs now successfully achieved!")

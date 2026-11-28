@@ -50,8 +50,8 @@ class BGC:
 					dom_weight = gecco_pfam_weights[aSDomain]
 				except:
 					pass
-				domain_weights[aSDomain + '|' + str(start+1) + '|' + str(end)] = dom_weight
-				domains.append({'start': start + 1, 'end': end, 'type': feature.type, 'aSDomain': aSDomain, 'description': description, 'is_multi_part': False})
+				domain_weights[aSDomain + '|' + str(start) + '|' + str(end)] = dom_weight
+				domains.append({'start': start, 'end': end, 'type': feature.type, 'aSDomain': aSDomain, 'description': description, 'is_multi_part': False})
 
 		product = 'NA'
 		try:
@@ -188,8 +188,8 @@ class BGC:
 							deepbgc_score = float(feature.qualifiers.get('deepbgc_score')[0])
 						except:
 							pass
-						domain_score[aSDomain + '|' + str(start+1) + '|' + str(end)] = deepbgc_score
-						domains.append({'start': start + 1, 'end': end, 'type': feature.type, 'aSDomain': aSDomain, 'description': description, 'is_multi_part': False})
+						domain_score[aSDomain + '|' + str(start) + '|' + str(end)] = deepbgc_score
+						domains.append({'start': start, 'end': end, 'type': feature.type, 'aSDomain': aSDomain, 'description': description, 'is_multi_part': False})
 					elif feature.type == 'cluster':
 						product_class = "NA"
 						product_activity = "NA"
@@ -225,6 +225,7 @@ class BGC:
 		gene_order = {}
 		with open(self.bgc_genbank) as ogbk:
 			for rec in SeqIO.parse(ogbk, 'genbank'):
+				full_sequence = str(rec.seq)
 				for feature in rec.features:
 					if feature.type == "CDS":
 						lt = feature.qualifiers.get('locus_tag')[0]
@@ -372,6 +373,7 @@ class BGC:
 		gene_order = {}
 		with open(self.bgc_genbank) as ogbk:
 			for rec in SeqIO.parse(ogbk, 'genbank'):
+				full_sequence = str(rec.seq)
 				for feature in rec.features:
 					if feature.type == "CDS":
 						lt = feature.qualifiers.get('locus_tag')[0]

@@ -218,7 +218,7 @@ def lsaBGC_AutoExpansion():
 						bgc_lt_evals[sample][gcf_id][bgc_gbk_path][lt] = -500
 					bgc_lts[sample][gcf_id][bgc_gbk_path].add(lt)
 				original_gcfs.add(line.split('\t')[1])
-				original_gcf_samples[g].add(line.split('\t')[0])
+				original_gcf_samples[gcf_id].add(line.split('\t')[0])
 
 		# Run lsaBGC-Expansion.py for GCF
 		### TODO add additional options in expansion to auto-expansion
@@ -227,7 +227,7 @@ def lsaBGC_AutoExpansion():
 			cmd = ['lsaBGC-Expansion.py', '-g', gcf_listing_file, '-m', orthofinder_matrix_file, '-l',
 				   initial_listing_file, '-p', bgc_prediction_software, '-e', expansion_listing_file,
 				   '-o', gcf_exp_outdir, '-i', gcf_id, '-ms', min_segment_size, '-mcs', min_segment_core_size,
-				   '-sct', syntenic_correlation_threshold, '-tg', transition_from_bg_to_bg,
+				   '-sct', syntenic_correlation_threshold, '-tg', transition_from_gcf_to_gcf,
 				   '-tb', transition_from_bg_to_bg, '-c', cpus]
 			cmd = [str(cmd_piece) for cmd_piece in cmd]
 
@@ -235,7 +235,7 @@ def lsaBGC_AutoExpansion():
 				cmd += ['-q']
 			if pickle_expansion_annotation_data_file:
 				cmd += ['-z', pickle_expansion_annotation_data_file]
-			if protocore_hgs != None:
+			if protocore_hgs != None and gcf_id in protocore_hgs:
 				cmd += ['-ph', '"' + protocore_hgs[gcf_id] + '"']
 			if no_orthogroup_matrix:
 				cmd += ['-no']
@@ -247,8 +247,9 @@ def lsaBGC_AutoExpansion():
 			try:
 				util.run_cmd(cmd, logObject, stderr=sys.stderr, stdout=sys.stdout)
 			except:
-				logObject.warning("lsaBGC-Expansion.py was unsuccessful, skipping over GCF %s" % gcf_id)
-				sys.stderr.write("lsaBGC-Expansion.py was unsuccessful, skipping over GCF %s\n" % gcf_id)
+				logObject.warning("lsaBGC-Expansion.py was unsuccessful, skipping expansion of GCF %s and retaining its original instances" % gcf_id)
+				sys.stderr.write("lsaBGC-Expansion.py was unsuccessful, skipping expansion of GCF %s and retaining its original instances\n" % gcf_id)
+				gcf_expansion_results[gcf_id] = gcf_listing_file
 				continue
 		try:
 			updated_gcf_listing_file = gcf_exp_outdir + 'GCF_Expanded.txt'
@@ -263,7 +264,7 @@ def lsaBGC_AutoExpansion():
 				for line in oghef:
 					line = line.strip()
 					bgc_gbk_path, sample, lt, hg, eval, hg_is_functionally_core = line.split('\t')
-					if sample in original_gcf_samples[g]: continue
+					if sample in original_gcf_samples[gcf_id]: continue
 					eval = Decimal(eval)
 					d = Decimal(eval + Decimal(1e-300))
 					bgc_lt_evals[sample][gcf_id][bgc_gbk_path][lt] = float(max([d.log10(), -300]))
@@ -276,9 +277,10 @@ def lsaBGC_AutoExpansion():
 					bgc_lt_to_hg[bgc_gbk_path][lt] = hg
 
 		except Exception as e:
-			raise RuntimeException(traceback.format_exc())
-			logObject.warning("Key output files from lsaBGC-Expansion.py appear to be missing, skipping over GCF %s" % gcf_id)
-			sys.stderr.write("Key output files lsaBGC-Expansion.py appear to be missing, skipping over GCF %s\n" % gcf_id)
+			logObject.warning(traceback.format_exc())
+			logObject.warning("Key output files from lsaBGC-Expansion.py appear to be missing, skipping expansion of GCF %s and retaining its original instances" % gcf_id)
+			sys.stderr.write("Key output files lsaBGC-Expansion.py appear to be missing, skipping expansion of GCF %s and retaining its original instances\n" % gcf_id)
+			gcf_expansion_results[gcf_id] = gcf_listing_file
 			continue
 
 	updated_gcf_listing_dir = outdir + 'Updated_GCF_Listings/'
@@ -381,7 +383,7 @@ def lsaBGC_AutoExpansion():
 					continue
 				if (bgc_gbk_path in bgcs_to_discard) and (not bgc_gbk_path in original_gcfs): continue
 				final_expanded_gcf_listing_handle.write(line + '\n')
-				if sample in primary_initial_samples: continue
+				if util.cleanUpSampleName(sample) in primary_initial_samples: continue
 				if bgc_gbk_path in original_gcfs: continue
 				expansion_flag = False
 				if '_Expansion_BGC' in bgc_gbk_path:
@@ -398,7 +400,7 @@ def lsaBGC_AutoExpansion():
 
 	original_samples = []
 	all_hgs = set([])
-	with open(orthofinder_matrix_file) as omf:
+	with open(original_orthofinder_matrix_file) as omf:
 		for i, line in enumerate(omf):
 			line = line.strip('\n')
 			ls = line.split('\t')

@@ -26,12 +26,14 @@ share/python-wheels/
 .installed.cfg
 *.egg
 *.idea/
-db/hmm_PGAP.tsv
-db/PGAP.hmm
-db/ko_list
-db/profile.hmm
-db/Pfam-A.hmm**
-test_case/**
+# Downloaded databases (keep only the small files bundled with the repo)
+db/*
+!db/README.txt
+!db/GECCO_PF_Weights.pkl
+!db/GTDB_R214_Information.txt.gz
+
+# Test case (extracted from test_case.tar.gz by run_tests.sh) and its outputs
+test_case/
 MANIFEST
 
 # PyInstaller

@@ -253,7 +253,7 @@ def processAndReformatNCBIGenbanks():
 		sys.stderr.write(msg + '\n')
 		sys.exit(1)
 
-	if accounted_features/tot_cds_features < 0.9:
+	if tot_cds_features == 0 or accounted_features/tot_cds_features < 0.9:
 		sys.stderr.write('Processed only %s features of %s total features - so removing this file from database inclusion.\n' % (accounted_features, tot_cds_features))
 		try:
 			os.remove(gbk_outfile)

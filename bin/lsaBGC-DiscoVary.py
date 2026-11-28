@@ -64,7 +64,7 @@ def create_parser():
     parser.add_argument('-i', '--gcf_id', help="GCF identifier [Default is GCF_X].", required=False, default='GCF_X')
     parser.add_argument('-a', '--codon_alignments', help="File listing the codon alignments for each homolog group in the GCF.\nCan be found as part of PopGene output.", required=True)
     parser.add_argument('-p', '--bgc_prediction_software', help='Software used to predict BGCs (Options: antiSMASH, DeepBGC, GECCO).\nDefault is antiSMASH.', default='antiSMASH', required=False)
-    parser.add_argument('-awl', '--ambiguity_window_length', help='Length around beginning, end and ambiguous sites in codon alignments to avoid calling SNVs on due to more challenging alignment for reads. Default is 50.', required=False, default=50)
+    parser.add_argument('-awl', '--ambiguity_window_length', help='Length around beginning, end and ambiguous sites in codon alignments to avoid calling SNVs on due to more challenging alignment for reads. Default is 50.', required=False, default=50, type=int)
     parser.add_argument('-ch', '--core_homologs', nargs="+", help="List of homolog group identifiers comprising the core of the BGC/GCF.", required=False, default=[])
     parser.add_argument('-ap', '--allow_phasing', action='store_true', help="Allow phasing with DESMAN. Requires manual installation of\nDESMAN (not through conda) and $PATH to be updated.", required=False, default=False)
     parser.add_argument('-c', '--cpus', type=int, help="The number of threads to use [Default ", required=False, default=1)
@@ -181,7 +181,7 @@ def lsaBGC_DiscoVary():
 
     # Step 6: Align paired-end reads to database genes with surrounding flanks
     bowtie2_outdir = outdir + 'Bowtie2_Alignments/'
-    if not os.path.isfile(bowtie2_outdir): os.system('mkdir %s' % bowtie2_outdir)
+    if not os.path.isdir(bowtie2_outdir): os.system('mkdir %s' % bowtie2_outdir)
     logObject.info("Running Bowtie2 alignment of paired-end sequencing reads against database of GCF genes with surrounding flanking sequences.")
     util.runBowtie2Alignments(bowtie2_db_prefix, paired_end_sequencing_file, bowtie2_outdir, logObject, cpus=cpus)
     logObject.info("Bowtie2 alignments completed successfully!")
@@ -205,7 +205,7 @@ def lsaBGC_DiscoVary():
     comp_hg_phylo_outdir = outdir + 'Comprehensive_Homolog_Group_Phylogenies/'
     if not os.path.isdir(comp_hg_phylo_outdir): os.system('mkdir %s' % comp_hg_phylo_outdir)
     logObject.info("Filtering low coverage gene instances and construct gene-phylogenies.")
-    GCF_Object.generateGenePhylogenies(codon_alignments_file, phased_alleles_outdir, comp_hg_phylo_outdir, hg_nonunique_positions)
+    GCF_Object.generateGenePhylogenies(codon_alignments_file, phased_alleles_outdir, comp_hg_phylo_outdir, hg_nonunique_positions, ambiguity_window_length=ambiguity_window_length)
     logObject.info("Successfully generated gene-specific phylogenies.")
 
     # Step 10: Determine similarity in BGC content between pairs of samples.

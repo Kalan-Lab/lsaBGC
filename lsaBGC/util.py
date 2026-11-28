@@ -1,4 +1,5 @@
 import os
+import csv
 import sys
 from Bio import SeqIO
 from Bio.Seq import Seq
@@ -100,7 +101,7 @@ def writeRefinedProteomes(s, sample_bgcs, refined_proteomes_outdir, logObject):
 		refined_proteome_handle.close()
 	except:
 		logObject.warning(
-			"Had issues writing sample %s's BGC-specific proteome file. Will be ignored in OrthoFinder analysis.")
+			"Had issues writing sample %s's BGC-specific proteome file. Will be ignored in OrthoFinder analysis." % s)
 
 
 def getSampleRetentionSet(sample_retention_file):
@@ -243,7 +244,8 @@ def determineNonUniqueRegionsAlongCodonAlignment(outdir, initial_sample_prokka_d
 					sstart = int(sstart)
 					send = int(send)
 					hg = gcf_protein_to_hg[sseqid]
-					for pos in range(sstart, send + 1):
+					# DIAMOND blastp coordinates are in amino acids; convert to nucleotide positions
+					for pos in range((sstart - 1) * 3 + 1, send * 3 + 1):
 						msa_pos = gene_pos_to_msa_pos[hg][sseqid][pos]
 						hg_msa_pos_aligned[hg][msa_pos].add(qseqid.split('_')[0])
 
@@ -473,9 +475,10 @@ def determineAllelesFromCodonAlignment(codon_alignment, max_mismatch=10, matchin
 					g1_comp_pos += 1
 				if g2a in valid_alleles:
 					g2_comp_pos += 1
-			general_matching_percentage = float(match_pos) / float(tot_comp_pos)
-			g1_matching_percentage = float(match_pos) / float(g1_comp_pos)
-			g2_matching_percentage = float(match_pos) / float(g2_comp_pos)
+			# guard against sequences which are entirely gaps/ambiguous characters
+			general_matching_percentage = float(match_pos) / float(tot_comp_pos) if tot_comp_pos > 0 else 0.0
+			g1_matching_percentage = float(match_pos) / float(g1_comp_pos) if g1_comp_pos > 0 else 0.0
+			g2_matching_percentage = float(match_pos) / float(g2_comp_pos) if g2_comp_pos > 0 else 0.0
 			pair_matching[g1][g2] = general_matching_percentage
 			if general_matching_percentage >= matching_percentage_cutoff or g1_matching_percentage >= matching_percentage_cutoff or g2_matching_percentage >= matching_percentage_cutoff:
 				if mismatch_pos <= max_mismatch:
@@ -590,6 +593,8 @@ def read_pair_generator(bam, region_string, reference_length, max_insert_size=50
 		qname = read.query_name
 		if qname in visited: continue
 		if read.is_supplementary or (not read.mate_is_unmapped): continue
+		# reads with multiple primary alignments were skipped above and are not in read_dict
+		if read_reverse_counts[qname] > 1 or read_forward_counts[qname] > 1: continue
 
 		first_real_alignment_pos = None
 		last_real_alignment_pos = None
@@ -606,6 +611,7 @@ def read_pair_generator(bam, region_string, reference_length, max_insert_size=50
 				aligned += 1
 			else:
 				indel_positions.add(b[0])
+		if aligned == 0: continue
 		main_alignment_positions = set(range(first_real_alignment_pos, last_real_alignment_pos + 1))
 		has_indel = len(main_alignment_positions.intersection(indel_positions)) > 0
 
@@ -757,6 +763,8 @@ def createBGCGenbank(full_genbank_file, new_genbank_file, scaffold, start_coord,
 					feature_coords = set(range(start, end + 1))
 					if len(feature_coords.intersection(pruned_coords)) > 0:
 						fls = []
+						# if any part of a (multi-part) CDS crosses the BGC boundary, the entire CDS is excluded
+						cds_crosses_boundary = False
 						for sc, ec, dc in all_coords:
 							updated_start = sc - start_coord + 1
 							updated_end = ec - start_coord + 1
@@ -764,11 +772,13 @@ def createBGCGenbank(full_genbank_file, new_genbank_file, scaffold, start_coord,
 								# note overlapping genes in prokaryotes are possible so avoid proteins that overlap
 								# with boundary proteins found by the HMM.
 								if feature.type == 'CDS':
+									cds_crosses_boundary = True
 									continue
 								else:
 									updated_end = end_coord - start_coord + 1  # ; flag1 = True
 							if sc < start_coord:
 								if feature.type == 'CDS':
+									cds_crosses_boundary = True
 									continue
 								else:
 									updated_start = 1  # ; flag2 = True
@@ -777,7 +787,7 @@ def createBGCGenbank(full_genbank_file, new_genbank_file, scaffold, start_coord,
 							if dc == '-':
 								strand = -1
 							fls.append(FeatureLocation(updated_start - 1, updated_end, strand=strand))
-						if len(fls) > 0:
+						if len(fls) > 0 and not cds_crosses_boundary:
 							updated_location = fls[0]
 							if len(fls) > 1:
 								updated_location = sum(fls)
@@ -931,7 +941,7 @@ def calculateMashPairwiseDifferences(fasta_listing_file, outdir, name, sketch_si
 				n2 = fasta_to_name[f2]
 				pairwise_similarities[n1][n2] = (1.0 - dist)
 	except:
-		error_message = 'Had issues reading the output of MASH dist anlaysis in: %s.out' % outdir + name
+		error_message = 'Had issues reading the output of MASH dist anlaysis in: %s.out' % (outdir + name)
 		logObject.error(error_message)
 		raise RuntimeError(error_message)
 	return pairwise_similarities
@@ -1063,6 +1073,13 @@ def runCompareM(fasta_listing_file, comparem_results_dir, cpus, logObject, prune
 	else:
 		logObject.info('CompareM result already exists, assuming valid and avoiding rerunning.')
 
+	# CompareM reports genomes by their FASTA file name (without extension), map these back to sample names
+	genome_id_to_name = {}
+	for fasta, name in fasta_to_name.items():
+		fasta_basename = fasta.split('/')[-1]
+		genome_id_to_name[fasta_basename] = name
+		genome_id_to_name[os.path.splitext(fasta_basename)[0]] = name
+
 	pairwise_similarities = defaultdict(lambda: defaultdict(float))
 	pairwise_comparisons = defaultdict(lambda: defaultdict(float))
 	try:
@@ -1071,6 +1088,8 @@ def runCompareM(fasta_listing_file, comparem_results_dir, cpus, logObject, prune
 				if i == 0: continue
 				line = line.strip()
 				s1, s1g, s2, s2g, com_genes, sim, sim_std, ortho_frac = line.split('\t')
+				s1 = genome_id_to_name.get(s1, s1)
+				s2 = genome_id_to_name.get(s2, s2)
 				sim = float(sim)
 				pairwise_similarities[s1][s2] = sim / 100.0
 				pairwise_similarities[s2][s1] = sim / 100.0
@@ -1117,11 +1136,12 @@ def parseOrthoFinderMatrix(orthofinder_matrix_file, relevant_gene_lts, all_prima
 				for sgs in ls[1:]:
 					# critical for calculating homolog group stats, like median gene counts, multicopy proportion
 					# use only genes from the original set of genomes used to conduct full orthofinder analysis.
-					gene_counts.append(len([x for x in sgs.split(', ') if (len(x.split('_')[0]) == 3 or all_primary)]))
+					gene_counts.append(len([x for x in sgs.split(', ') if x.strip() != '' and (len(x.split('_')[0]) == 3 or all_primary)]))
 
-				hg_multicopy_proportion[hg] = float(sum([1 for x in gene_counts if x > 1])) / sum(
-					[1 for x in gene_counts if x > 0])
-				hg_median_gene_counts[hg] = statistics.median(gene_counts)
+				samples_with_hg = sum([1 for x in gene_counts if x > 0])
+				if samples_with_hg > 0:
+					hg_multicopy_proportion[hg] = float(sum([1 for x in gene_counts if x > 1])) / samples_with_hg
+					hg_median_gene_counts[hg] = statistics.median(gene_counts)
 
 	return ([gene_to_hg, hg_genes, hg_median_gene_counts, hg_multicopy_proportion])
 
@@ -1318,7 +1338,7 @@ def processGenomesAsGenbanks(sample_genomes, proteomes_directory, genbanks_direc
 		logObject.error("Problem with processing existing Genbanks to (re)create genbanks/proteomes. Exiting now ...")
 		logObject.error(traceback.format_exc())
 		raise RuntimeError(traceback.format_exc())
-	return sample_genomes
+	return sample_genomes_updated
 
 
 def splitDeepBGCGenbank(bgc_genbank_listing_file, deepbgc_split_directory, outdir, logObject):
@@ -1413,7 +1433,10 @@ def findBGCInFullGenbank(inputs):
 		outf_handle.close()
 
 	except Exception as e:
-		raise RuntimeWarning(traceback.format_exc())
+		# do not raise, otherwise a single problematic BGC aborts mapping for all BGCs; the absence of the output file
+		# results in the BGC being reported as dropped by mapBGCtoGenomeBySequence().
+		sys.stderr.write('Issue mapping BGC %s to its genome:\n%s\n' % (inputs[0], traceback.format_exc()))
+		return
 
 def mapBGCtoGenomeBySequence(bgc_genbank_listing_file, sample_genomes, outdir, bgc_prediction_software, logObject,
 							 cpus=1):
@@ -1643,7 +1666,7 @@ def performKOFamAndPGAPAnnotation(sample_bgc_proteins, bgc_prot_directory, annot
 									  prot_file, logObject]
 				hmmsearch_cmds.append(hmmsearch_pgap_cmd)
 
-		p = multiprocessing.Pool(math.floor(cpus / 2))
+		p = multiprocessing.Pool(max(1, math.floor(cpus / 2)))
 		p.map(multiProcess, hmmsearch_cmds)
 		p.close()
 
@@ -1723,7 +1746,7 @@ def determineAsofName(asof_index):
 	elif len(asof_index_str) == 6:
 		asof_name = '0' + asof_index_str
 	else:
-		asoof_name = asof_index_str
+		asof_name = asof_index_str
 	assert(asof_name != None)
 	return(asof_name)
 
@@ -1746,8 +1769,6 @@ def runOrthoFinder2Full(bgc_prot_directory, orthofinder_outdir, logObject, cpus=
 		n0_file = orthofinder_outdir + 'Phylogenetic_Hierarchical_Orthogroups/N0.tsv'
 		putative_xenologs_dir = orthofinder_outdir + 'Putative_Xenologs/'
 		phylo_misplaced_genes_dir = orthofinder_outdir + 'Phylogenetically_Misplaced_Genes/'
-		
-		result_handle = open(result_file, 'w')
 
 		gene_to_hog = {}
 		gene_to_og = {}
@@ -1757,7 +1778,6 @@ def runOrthoFinder2Full(bgc_prot_directory, orthofinder_outdir, logObject, cpus=
 				ls = line.split('\t')
 				if i == 0:
 					genomes = ls[3:]
-					result_handle.write('Orthogroup\t' + '\t'.join(genomes) + '\n')
 				else:
 					hog = ls[0].split('N0.')[1]
 					og = ls[1]
@@ -1765,6 +1785,7 @@ def runOrthoFinder2Full(bgc_prot_directory, orthofinder_outdir, logObject, cpus=
 						genome = genomes[j]
 						for gene in gs.split(', '):
 							gene = gene.strip()
+							if gene == '': continue
 							gene_to_hog[gene] = hog
 							gene_to_og[gene] = og
 
@@ -1803,7 +1824,8 @@ def runOrthoFinder2Full(bgc_prot_directory, orthofinder_outdir, logObject, cpus=
 					top_hog = hog
 					top_hits += 1
 			if top_hits == 1:
-				hog_missing_to_add[top_hog][genome].add(fg)
+				fg_genome = fg_to_genome[fg]
+				hog_missing_to_add[top_hog][fg_genome].add(fg)
 
 		genomes = []
 		genome_genes_accounted = defaultdict(set)
@@ -1821,7 +1843,7 @@ def runOrthoFinder2Full(bgc_prot_directory, orthofinder_outdir, logObject, cpus=
 					printlist = []
 					for j, gs in enumerate(ls[3:]):
 						genome = genomes[j]
-						gss = set(gs.split(', '))
+						gss = set([x.strip() for x in gs.split(', ') if x.strip() != ''])
 						gss_with_missing = gss.union(hog_missing_to_add[hog][genome]) 
 						printlist.append(', '.join(sorted(gss_with_missing)))
 						for gene in gss_with_missing:
@@ -1839,7 +1861,8 @@ def runOrthoFinder2Full(bgc_prot_directory, orthofinder_outdir, logObject, cpus=
 					for j, gs in enumerate(ls[1:]):
 						genome = genomes_sf[j]
 						for gene in gs.split(', '):
-							genome_genes_accounted[genome].add(gene)
+							if gene.strip() == '': continue
+							genome_genes_accounted[genome].add(gene.strip())
 					result_handle.write(line + '\n')
 
 		genomes_mf = []
@@ -1857,6 +1880,8 @@ def runOrthoFinder2Full(bgc_prot_directory, orthofinder_outdir, logObject, cpus=
 					for j, gs in enumerate(ls[1:]):
 						genome = genomes_mf[j]
 						for gene in gs.split(', '):
+							gene = gene.strip()
+							if gene == '': continue
 							if not gene in genome_genes_accounted[genome]:
 								asof_name = 'ASOF' + determineAsofName(asof_index)	
 								printlist = [asof_name]
@@ -1915,26 +1940,14 @@ def runOrthoFinder2FullFungal(prot_directory, orthofinder_outdir, logObject, thr
 							if lt.strip() != '':
 								hog_prots.add(lt)
 
-		hog_id_iter = max(hog_ids) + 1
+		hog_id_iter = max(hog_ids, default=-1) + 1
 		for prot_file in os.listdir(prot_directory):
 			if not os.path.isfile(prot_directory + prot_file) or not prot_file.endswith('.faa'): continue
 			genome_id = '.faa'.join(prot_file.split('.faa')[:-1])
 			with open(prot_directory + prot_file) as opf:
 				for rec in SeqIO.parse(opf, 'fasta'):
 					if not rec.id in hog_prots:
-						hog_id_iter_str = 'HOG'
-						if (hog_id_iter) < 10:
-							hog_id_iter_str += '00000'+str(hog_id_iter)
-						elif (hog_id_iter) < 100:
-							hog_id_iter_str += '0000'+str(hog_id_iter)
-						elif (hog_id_iter) < 1000:
-							hog_id_iter_str += '000'+str(hog_id_iter)
-						elif (hog_id_iter) < 10000:
-							hog_id_iter_str += str(hog_id_iter)
-						elif (hog_id_iter) < 100000:
-							hog_id_iter_str += str(hog_id_iter)
-						else:
-							hog_id_iter_str += str(hog_id_iter)
+						hog_id_iter_str = 'HOG' + str(hog_id_iter).zfill(7)
 						printlist = [hog_id_iter_str]
 						hog_id_iter += 1
 						for genome_iter in genomes:
@@ -2080,10 +2093,9 @@ def runPanaroo(genbanks_directory, panaroo_input_dir, results_directory, logObje
 		clustered_lts = set([])
 		cds_iter = 1
 		genomes = []
-		with open(main_ortho_file) as omof:
-			for i, line in enumerate(omof):
-				line = line.strip()
-				ls = line.split(',')
+		with open(main_ortho_file, newline='') as omof:
+			# use the csv module since gene annotations in Panaroo's output can contain commas
+			for i, ls in enumerate(csv.reader(omof)):
 				if i == 0: 
 					result_handle.write('\t'.join(['OrthoGroup'] + ls[3:]) + '\n')
 					genomes=  ls[3:]
@@ -2231,7 +2243,7 @@ def determineParalogyThresholds(orthofinder_bgc_matrix_file, bgc_prot_directory,
 					min_bitscore = bitscore
 					paralogy_thresholds[hg] = [pident, qcovhsp]
 	except Exception as e:
-		logObject.error("Problem with parsing self alignment results." % orthofinder_bgc_matrix_file)
+		logObject.error("Problem with parsing self alignment results.")
 		logObject.error(traceback.format_exc())
 		raise RuntimeError(traceback.format_exc())
 
@@ -2279,7 +2291,8 @@ def incorporateBGCProteinsIntoProteomesAndGenbanks(sample_bgc_proteins, sample_g
 					bgc_listing_handle.write(sample + '\t' + bgc + '\n')
 
 					bgc_prots = sample_bgc_proteins[sample][bgc]
-					bgc_prots_1x = set([x for x in bgc_prots if x.split('_')[1][0] == '1'])
+					# BGC-specific proteins not found in the genome-wide gene calls are numbered starting at 1000000 (see processBGCGenbanks)
+					bgc_prots_1x = set([x for x in bgc_prots if int(x.split('_')[1]) >= 1000000])
 
 					scaff_start = None
 					with open(bgc) as obf:
@@ -2295,7 +2308,7 @@ def incorporateBGCProteinsIntoProteomesAndGenbanks(sample_bgc_proteins, sample_g
 										for sc, ec, dc in all_coords:
 											dir = 1
 											if dc == '-': dir = -1
-											fls.append(FeatureLocation(sc - 1, ec, strand=dir))
+											fls.append(FeatureLocation(sc - 1 + scaff_start, ec + scaff_start, strand=dir))
 										feat_loc = fls[0]
 										if len(fls) > 1:
 											feat_loc = sum(fls)
@@ -2380,9 +2393,9 @@ def incorporateBGCProteinsIntoProteomesAndGenbanks(sample_bgc_proteins, sample_g
 					sorted_updated_features.append(updated_features[sort_i[0]])
 				rec.features = sorted_updated_features
 				SeqIO.write(rec, gbk_handle, 'genbank')
-		if og != None:
-			og.close()
-		gbk_handle.close()
+			if og != None:
+				og.close()
+			gbk_handle.close()
 
 	except Exception as e:
 		logObject.error("Problem with creating updated.")
@@ -2472,18 +2485,10 @@ def identifyParalogsAndCreateResultFiles(samp_hg_lts, lt_to_hg, sample_bgc_prote
 				bgc_listing_handle.write(sample + '\t' + bgc + '\n')
 
 				bgc_prots = sample_bgc_proteins[sample][bgc]
-				bgc_prots_1x = set([x for x in bgc_prots if x.split('_')[1][0] == '1'])
+				# BGC-specific proteins not found in the genome-wide gene calls are numbered starting at 1000000 (see processBGCGenbanks)
+				bgc_prots_1x = set([x for x in bgc_prots if int(x.split('_')[1]) >= 1000000])
 
-				bgc_prot_file = bgc_prot_directory + sample + '.faa'
-				bgc_prot_to_location = {}
-				with open(bgc_prot_file) as obpf:
-					for rec in SeqIO.parse(obpf, 'fasta'):
-						bgc_prot_to_location[rec.id] = [rec.description.split()[1],
-														int(rec.description.split()[2]),
-														int(rec.description.split()[3])]
-						if rec.id in bgc_prots_1x:
-							sample_lts_to_add_protein_sequences[rec.id] = [rec.description, str(rec.seq)]
-
+				scaff_start = None
 				with open(bgc) as obf:
 					for rec in SeqIO.parse(obf, 'genbank'):
 						scaff_id = rec.id
@@ -2497,12 +2502,26 @@ def identifyParalogsAndCreateResultFiles(samp_hg_lts, lt_to_hg, sample_bgc_prote
 								for sc, ec, dc in all_coords:
 									dir = 1
 									if dc == '-': dir = -1
-									fls.append(FeatureLocation(sc - 1, ec, strand=dir))
+									fls.append(FeatureLocation(sc - 1 + scaff_start, ec + scaff_start, strand=dir))
 								feat_loc = fls[0]
 								if len(fls) > 1:
 									feat_loc = sum(fls)
 								feature.location = feat_loc
 								sample_lts_to_add_genbank_features[scaff_id].append(feature)
+
+				bgc_prot_file = bgc_prot_directory + sample + '.faa'
+				bgc_prot_to_location = {}
+				with open(bgc_prot_file) as obpf:
+					for rec in SeqIO.parse(obpf, 'fasta'):
+						# BGC protein coordinates are relative to the BGC, shift them to genome coordinates
+						bgc_prot_to_location[rec.id] = [rec.description.split()[1],
+														int(rec.description.split()[2]) + scaff_start,
+														int(rec.description.split()[3]) + scaff_start]
+						if rec.id in bgc_prots_1x:
+							sample_lts_to_add_protein_sequences[rec.id] = [
+								rec.id + ' ' + rec.description.split()[1] + ' ' + str(
+									int(rec.description.split()[2]) + scaff_start) + ' ' + str(
+									int(rec.description.split()[3]) + scaff_start), str(rec.seq)]
 
 				for hg in hg_queries:
 					bgc_hg_lts = hg_queries[hg].intersection(bgc_prots)
@@ -2511,7 +2530,7 @@ def identifyParalogsAndCreateResultFiles(samp_hg_lts, lt_to_hg, sample_bgc_prote
 						glt_scaff, glt_start, glt_end = gw_prot_to_location[glt]
 						glt_range = set(range(glt_start, glt_end + 1))
 						for blt in bgc_hg_lts:
-							if blt.split('_')[1][0] == '0': continue
+							if int(blt.split('_')[1]) < 1000000: continue
 							blt_scaff, blt_start, blt_end = bgc_prot_to_location[blt]
 							blt_range = set(range(blt_start, blt_end + 1))
 							if glt_scaff == blt_scaff and float(len(blt_range.intersection(glt_range))) / float(
@@ -2545,7 +2564,7 @@ def identifyParalogsAndCreateResultFiles(samp_hg_lts, lt_to_hg, sample_bgc_prote
 				for feature in rec.features:
 					if feature.type == 'CDS':
 						prot_lt = feature.qualifiers.get('locus_tag')[0]
-						if protein_annotations == None:
+						if protein_annotations == None or (not sample in protein_annotations):
 							feature.qualifiers['product'] = 'hypothetical protein'
 						else:
 							feature.qualifiers['product'] = [protein_annotations[sample][prot_lt]]
@@ -2558,7 +2577,7 @@ def identifyParalogsAndCreateResultFiles(samp_hg_lts, lt_to_hg, sample_bgc_prote
 				for feature in sample_lts_to_add_genbank_features[rec.id]:
 					if feature.type == 'CDS':
 						prot_lt = feature.qualifiers.get('locus_tag')[0]
-						if protein_annotations == None:
+						if protein_annotations == None or (not sample in protein_annotations):
 							feature.qualifiers['product'] = 'hypothetical protein'
 						else:
 							feature.qualifiers['product'] = [protein_annotations[sample][prot_lt]]
@@ -2792,12 +2811,20 @@ def p_adjust_bh(p):
 	"""
 	Benjamini-Hochberg p-value correction for multiple hypothesis testing.
 	"""
-	p = np.asfarray(p)
-	by_descend = p.argsort()[::-1]
+	p = np.asarray(p, dtype=float)
+	q = np.full(p.shape, np.nan)
+	# only adjust finite p-values; NaN p-values (e.g. from tests with insufficient data) are kept as NaN
+	# and would otherwise propagate through the cumulative minimum to every adjusted p-value.
+	finite = np.isfinite(p)
+	pf = p[finite]
+	if len(pf) == 0:
+		return q
+	by_descend = pf.argsort()[::-1]
 	by_orig = by_descend.argsort()
-	steps = float(len(p)) / np.arange(len(p), 0, -1)
-	q = np.minimum(1, np.minimum.accumulate(steps * p[by_descend]))
-	return q[by_orig]
+	steps = float(len(pf)) / np.arange(len(pf), 0, -1)
+	qf = np.minimum(1, np.minimum.accumulate(steps * pf[by_descend]))
+	q[finite] = qf[by_orig]
+	return q
 
 
 def is_newick(newick):
@@ -2811,14 +2838,30 @@ def is_newick(newick):
 		return False
 
 
+def _has_parsable_record(seq_file, seq_format):
+	"""
+	Helper function to check whether at least one record can actually be parsed from a (optionally gzipped) sequence
+	file in the given format. Note, SeqIO.parse is lazy so the file must be iterated for parsing to actually occur.
+	"""
+	if seq_file.endswith('.gz'):
+		handle = gzip.open(seq_file, 'rt')
+	else:
+		handle = open(seq_file)
+	try:
+		next(SeqIO.parse(handle, seq_format))
+		return True
+	except StopIteration:
+		return False
+	finally:
+		handle.close()
+
+
 def is_fastq(fastq):
 	"""
-	Function to validate if FASTA file is correctly formatted.
+	Function to validate if FASTQ file is correctly formatted.
 	"""
 	try:
-		with open(fastq) as of:
-			SeqIO.parse(of, 'fastq')
-		return True
+		return _has_parsable_record(fastq, 'fastq')
 	except:
 		return False
 
@@ -2828,13 +2871,7 @@ def is_fasta(fasta):
 	Function to validate if FASTA file is correctly formatted.
 	"""
 	try:
-		if fasta.endswith('.gz'):
-			with gzip.open(fasta, 'rt') as ogf:
-				SeqIO.parse(ogf, 'fasta')
-		else:
-			with open(fasta) as of:
-				SeqIO.parse(of, 'fasta')
-		return True
+		return _has_parsable_record(fasta, 'fasta')
 	except:
 		return False
 
@@ -2845,13 +2882,7 @@ def is_genbank(gbk):
 	"""
 	try:
 		assert (gbk.endswith('.gbk') or gbk.endswith('.gbff') or gbk.endswith('.gbk.gz') or gbk.endswith('.gbff.gz'))
-		if gbk.endswith('.gz'):
-			with gzip.open(gbk, 'rt') as ogf:
-				SeqIO.parse(ogf, 'genbank')
-		else:
-			with open(gbk) as of:
-				SeqIO.parse(of, 'genbank')
-		return True
+		return _has_parsable_record(gbk, 'genbank')
 	except:
 		return False
 

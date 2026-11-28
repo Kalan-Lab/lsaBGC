@@ -64,7 +64,7 @@ def create_parser():
     parser.add_argument('-i', '--gcf_id', help="GCF identifier [Default is GCF_X].", required=False, default='GCF_X')
     parser.add_argument('-o', '--output_directory', help="Prefix for output files.", required=True)
     parser.add_argument('-k', '--sample_set', help="Sample set to keep in analysis. Should be file with\none sample id per line.", required=False)
-    parser.add_argument('-n', '--use_codon', help="Expected sample to sample similarities are reflective of\nDNA distances instead of protein distances (e.g. if FastANI or\nMASH were used in computeGenomeWideDistances.py).", required=False, default=False)
+    parser.add_argument('-n', '--use_codon', help="Expected sample to sample similarities are reflective of\nDNA distances instead of protein distances (e.g. if FastANI or\nMASH were used in computeGenomeWideDistances.py).", action='store_true', required=False, default=False)
     parser.add_argument('-c', '--cpus', type=int, help="The number of threads to use [Default is 1].", required=False, default=1)
     args = parser.parse_args()
 
@@ -180,7 +180,8 @@ def lsaBGC_Divergence():
                         logObject.warning('Samples %s and %s had no GCF-related genes/positions in common and are thus not reported!' % (s1, s2))
                 else:
                     beta_rd = 2.0
-                    final_report_handle.write('%s\t%s\t%s\t%f\t%f\t%f\t%f\n' % (gcf_id, s1, s2, beta_rd, gw_seq_sim, gcf_seq_sim, gcf_con_sim))
+                    # gcf_seq_sim / gcf_con_sim can be 'NA' if the samples share no GCF-related genes
+                    final_report_handle.write('%s\t%s\t%s\t%f\t%f\t%s\t%s\n' % (gcf_id, s1, s2, beta_rd, gw_seq_sim, gcf_seq_sim, gcf_con_sim))
                     logObject.warning('Samples %s and %s had an estimated ANI of 0.0, thus default beta-rd of 2.0 is assigned!' % (s1, s2))
 
         final_report_handle.close()
