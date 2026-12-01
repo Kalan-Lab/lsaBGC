@@ -1,0 +1,6 @@
+lsaBGC = 1.60 (+ PGAP HMM database downloaded on 12/01/2026)
+GECCO = 0.9.6 (DEFAULT SOFTWARE FOR BGC PREDICTIONS)
+antiSMASH = 7.0.1 (+ databases; REQUEST-ABLE AND AUTOMATIC!)
+BiG-SCAPE = 1.1.9 (+ Pfam database downloaded on 12/01/2026)
+OrthoFinder = 2.5.4
+Panaroo = 1.8.1
